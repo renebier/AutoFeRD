@@ -1,0 +1,747 @@
+"""Hauptfenster von AutoFERD."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QFont, QKeySequence
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog,
+                               QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
+                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+                               QPlainTextEdit, QPushButton, QRadioButton, QScrollArea,
+                               QSpinBox, QStyle, QTabWidget, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
+
+from .. import APP_NAME, __version__
+from ..builder import InvoiceInvalidError, build_to_file
+from ..calc import compute
+from ..cii import build_xml
+from ..codes import COMMON_VAT_RATES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES
+from ..model import BankAccount, Invoice, Party, to_decimal
+from ..pdf_render import fmt_money
+from ..samples import SAMPLES
+from ..validate import ERROR, Finding, ValidationReport, validate_invoice, validate_pdf
+from .items import ItemsWidget
+from .widgets import (BankForm, OptionalDate, PartyForm, from_qdate, make_combo,
+                      make_date_edit, set_combo, to_qdate)
+
+TAB_SELLER, TAB_BUYER, TAB_INVOICE, TAB_ITEMS, TAB_CHECK = range(5)
+
+
+def _scroll(widget: QWidget) -> QScrollArea:
+    area = QScrollArea()
+    area.setWidget(widget)
+    area.setWidgetResizable(True)
+    area.setFrameShape(QScrollArea.Shape.NoFrame)
+    return area
+
+
+def next_number(last: str) -> str:
+    """Erhöht die letzte Zahlengruppe einer Rechnungsnummer (RE-2026-0007 → RE-2026-0008)."""
+    match = re.search(r"(\d+)(?!.*\d)", last)
+    if not match:
+        return last + "-1"
+    digits = match.group(1)
+    return last[:match.start()] + str(int(digits) + 1).zfill(len(digits)) + last[match.end():]
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, settings: QSettings | None = None):
+        super().__init__()
+        self.settings = settings or QSettings(APP_NAME, APP_NAME)
+        self.path: Path | None = None
+        self._saved_json: str | None = None
+        self._field_map: dict[str, tuple[int, QWidget]] = {}
+        self._loading = False
+        self._update_timer = QTimer(self, singleShot=True, interval=120)
+        self._update_timer.timeout.connect(self._update_live)
+
+        self.resize(1180, 780)
+        self.tabs = QTabWidget()
+        self.setCentralWidget(self.tabs)
+        self._build_seller_tab()
+        self._build_buyer_tab()
+        self._build_invoice_tab()
+        self._build_items_tab()
+        self._build_check_tab()
+        self._build_menu()
+
+        self.total_label = QLabel()
+        self.statusBar().addPermanentWidget(self.total_label)
+        self.new_invoice(confirm=False)
+
+    # =========================================================== Aufbau
+    def _build_seller_tab(self) -> None:
+        page = QWidget()
+        lay = QHBoxLayout(page)
+        self.seller_form = PartyForm("Rechnungssteller (Ihre Firma)", seller=True)
+        self.seller_form.changed.connect(self._on_changed)
+        self.seller_form.fields["address.country"].currentIndexChanged.connect(
+            self._on_seller_country)
+        self.bank_form = BankForm()
+        self.bank_form.changed.connect(self._on_changed)
+        right = QVBoxLayout()
+        right.addWidget(self.bank_form)
+        tpl = QGroupBox("Vorlage")
+        tl = QVBoxLayout(tpl)
+        tl.addWidget(QLabel("Absender- und Bankdaten für neue Rechnungen merken."))
+        b1 = QPushButton("Als Vorlage speichern")
+        b1.clicked.connect(self.save_template)
+        b2 = QPushButton("Vorlage laden")
+        b2.clicked.connect(self.load_template)
+        tl.addWidget(b1)
+        tl.addWidget(b2)
+        right.addWidget(tpl)
+        right.addStretch(1)
+        lay.addWidget(self.seller_form, 3, Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(right, 2)
+        self.tabs.addTab(_scroll(page), "1 · Rechnungssteller")
+        for key, w in self.seller_form.fields.items():
+            self._field_map[f"seller.{key}"] = (TAB_SELLER, w)
+        for key, w in self.bank_form.fields.items():
+            self._field_map[f"bank.{key}"] = (TAB_SELLER, w)
+
+    def _build_buyer_tab(self) -> None:
+        page = QWidget()
+        lay = QHBoxLayout(page)
+        self.buyer_form = PartyForm("Rechnungsempfänger", seller=False)
+        self.buyer_form.changed.connect(self._on_changed)
+        refs = QGroupBox("Referenzen")
+        form = QFormLayout(refs)
+        self.buyer_reference = QLineEdit()
+        self.buyer_reference.setPlaceholderText("z. B. 04011000-12345-34")
+        self.buyer_reference.setToolTip("BT-10 – bei Behörden in Deutschland die Leitweg-ID")
+        self.buyer_ref_label = QLabel("Käuferreferenz / Leitweg-ID")
+        form.addRow(self.buyer_ref_label, self.buyer_reference)
+        self.order_reference = QLineEdit()
+        self.order_reference.setToolTip("BT-13")
+        form.addRow("Bestellnummer", self.order_reference)
+        self.contract_reference = QLineEdit()
+        self.contract_reference.setToolTip("BT-12")
+        form.addRow("Vertragsnummer", self.contract_reference)
+        for w in (self.buyer_reference, self.order_reference, self.contract_reference):
+            w.textChanged.connect(self._on_changed)
+        right = QVBoxLayout()
+        right.addWidget(refs)
+        right.addStretch(1)
+        lay.addWidget(self.buyer_form, 3, Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(right, 2)
+        self.tabs.addTab(_scroll(page), "2 · Empfänger")
+        for key, w in self.buyer_form.fields.items():
+            self._field_map[f"buyer.{key}"] = (TAB_BUYER, w)
+        self._field_map["buyer_reference"] = (TAB_BUYER, self.buyer_reference)
+        self._field_map["order_reference"] = (TAB_BUYER, self.order_reference)
+
+    def _build_invoice_tab(self) -> None:
+        page = QWidget()
+        lay = QHBoxLayout(page)
+
+        left = QGroupBox("Rechnung")
+        form = QFormLayout(left)
+        self.profile = QComboBox()
+        for key, meta in PROFILES.items():
+            self.profile.addItem(meta["label"], key)
+        self.profile.currentIndexChanged.connect(self._on_profile)
+        form.addRow("ZUGFeRD-Profil", self.profile)
+        self.type_code = make_combo(INVOICE_TYPES)
+        form.addRow("Rechnungsart", self.type_code)
+        self.number = QLineEdit()
+        self.number.setPlaceholderText("fortlaufende Nummer, z. B. RE-2026-0001")
+        form.addRow("Rechnungsnummer *", self.number)
+        self.issue_date = make_date_edit()
+        form.addRow("Rechnungsdatum *", self.issue_date)
+
+        self.mode_group = QButtonGroup(self)
+        mode_row = QWidget()
+        ml = QHBoxLayout(mode_row)
+        ml.setContentsMargins(0, 0, 0, 0)
+        for i, text in enumerate(("Leistungsdatum", "Leistungszeitraum", "keine Angabe")):
+            rb = QRadioButton(text)
+            self.mode_group.addButton(rb, i)
+            ml.addWidget(rb)
+        self.mode_group.idToggled.connect(self._on_mode)
+        form.addRow("Leistung", mode_row)
+        self.delivery_date = make_date_edit()
+        form.addRow("Leistungsdatum", self.delivery_date)
+        per = QWidget()
+        pl = QHBoxLayout(per)
+        pl.setContentsMargins(0, 0, 0, 0)
+        self.period_start = make_date_edit()
+        self.period_end = make_date_edit()
+        pl.addWidget(self.period_start)
+        pl.addWidget(QLabel("bis"))
+        pl.addWidget(self.period_end)
+        form.addRow("Leistungszeitraum", per)
+        self.preceding_invoice = QLineEdit()
+        self.preceding_invoice.setToolTip("BT-25 – bei Gutschrift/Korrektur")
+        form.addRow("Bezug auf Rechnung Nr.", self.preceding_invoice)
+        self.preceding_date = OptionalDate("vom")
+        form.addRow("Datum der Bezugsrechnung", self.preceding_date)
+        self.note = QPlainTextEdit()
+        self.note.setPlaceholderText("Freitext, z. B. Dank oder Projektbezug (BT-22)")
+        self.note.setMaximumHeight(90)
+        form.addRow("Bemerkung", self.note)
+
+        right = QGroupBox("Zahlung")
+        pform = QFormLayout(right)
+        due_row = QWidget()
+        dl = QHBoxLayout(due_row)
+        dl.setContentsMargins(0, 0, 0, 0)
+        self.due_date = OptionalDate("fällig am")
+        self.due_days = QSpinBox()
+        self.due_days.setRange(0, 365)
+        self.due_days.setSuffix(" Tage")
+        self.due_days.setValue(14)
+        btn = QPushButton("übernehmen")
+        btn.setToolTip("Fälligkeit = Rechnungsdatum + Zahlungsziel")
+        btn.clicked.connect(self._apply_due_days)
+        dl.addWidget(self.due_date, 1)
+        dl.addWidget(self.due_days)
+        dl.addWidget(btn)
+        pform.addRow("Fälligkeit", due_row)
+        self.payment_terms = QLineEdit()
+        self.payment_terms.setPlaceholderText("z. B. Zahlbar innerhalb von 14 Tagen ohne Abzug.")
+        pform.addRow("Zahlungsbedingungen", self.payment_terms)
+        self.payment_means = make_combo(PAYMENT_MEANS)
+        pform.addRow("Zahlungsart", self.payment_means)
+        self.payment_reference = QLineEdit()
+        self.payment_reference.setPlaceholderText("Verwendungszweck (leer = Rechnungsnummer)")
+        pform.addRow("Verwendungszweck", self.payment_reference)
+        self.prepaid = QLineEdit("0,00")
+        self.prepaid.setToolTip("BT-113 – bereits gezahlte Beträge (Anzahlungen)")
+        pform.addRow("Bereits gezahlt", self.prepaid)
+        pform.addRow("Währung", QLabel("EUR"))
+
+        for w in (self.number, self.payment_terms, self.payment_reference, self.prepaid,
+                  self.preceding_invoice):
+            w.textChanged.connect(self._on_changed)
+        for w in (self.issue_date, self.delivery_date, self.period_start, self.period_end):
+            w.dateChanged.connect(self._on_changed)
+        for w in (self.type_code, self.payment_means):
+            w.currentIndexChanged.connect(self._on_changed)
+        self.note.textChanged.connect(self._on_changed)
+        self.due_date.changed.connect(self._on_changed)
+        self.preceding_date.changed.connect(self._on_changed)
+
+        lay.addWidget(left, 1, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
+        self.tabs.addTab(_scroll(page), "3 · Rechnung")
+        for key, w in (("number", self.number), ("type_code", self.type_code),
+                       ("profile", self.profile), ("delivery_date", self.delivery_date),
+                       ("period_start", self.period_start), ("due_date", self.due_date),
+                       ("payment_means", self.payment_means), ("prepaid_amount", self.prepaid),
+                       ("preceding_invoice", self.preceding_invoice)):
+            self._field_map[key] = (TAB_INVOICE, w)
+
+    def _build_items_tab(self) -> None:
+        self.items = ItemsWidget()
+        self.items.changed.connect(self._on_changed)
+        self.tabs.addTab(self.items, "4 · Positionen")
+        self._field_map["items"] = (TAB_ITEMS, self.items.table)
+
+    def _build_check_tab(self) -> None:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        self.check_summary = QLabel("Noch nicht geprüft.")
+        f = self.check_summary.font()
+        f.setPointSize(f.pointSize() + 2)
+        f.setBold(True)
+        self.check_summary.setFont(f)
+        lay.addWidget(self.check_summary)
+        self.findings = QTreeWidget()
+        self.findings.setHeaderLabels(["Stufe", "Regel", "Meldung", "Quelle"])
+        self.findings.setRootIsDecorated(False)
+        self.findings.setWordWrap(True)
+        self.findings.setColumnWidth(0, 90)
+        self.findings.setColumnWidth(1, 140)
+        self.findings.setColumnWidth(2, 700)
+        self.findings.itemDoubleClicked.connect(self._goto_finding)
+        lay.addWidget(self.findings, 1)
+        hint = QLabel("Doppelklick auf eine Meldung springt zum betroffenen Feld.")
+        hint.setStyleSheet("color: gray")
+        lay.addWidget(hint)
+        row = QHBoxLayout()
+        for text, slot in (("Prüfen", self.run_check), ("XML anzeigen…", self.show_xml),
+                           ("XML exportieren…", self.export_xml),
+                           ("Vorhandene ZUGFeRD-PDF prüfen…", self.check_existing_pdf)):
+            b = QPushButton(text)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+        row.addStretch(1)
+        self.create_button = QPushButton("ZUGFeRD-PDF erstellen…")
+        self.create_button.setDefault(True)
+        self.create_button.setStyleSheet("font-weight: bold; padding: 6px 16px;")
+        self.create_button.clicked.connect(self.create_pdf)
+        row.addWidget(self.create_button)
+        lay.addLayout(row)
+        self.tabs.addTab(page, "5 · Prüfen && Export")
+
+    def _build_menu(self) -> None:
+        mb = self.menuBar()
+        tb = self.addToolBar("Aktionen")
+        tb.setMovable(False)
+
+        def act(menu, text, slot, shortcut=None, toolbar=False):
+            a = QAction(text, self)
+            a.triggered.connect(slot)
+            if shortcut:
+                a.setShortcut(shortcut)
+            menu.addAction(a)
+            if toolbar:
+                tb.addAction(a)
+            return a
+
+        m = mb.addMenu("&Datei")
+        act(m, "Neue Rechnung", lambda: self.new_invoice(), QKeySequence.StandardKey.New, True)
+        act(m, "Öffnen…", self.open_invoice, QKeySequence.StandardKey.Open, True)
+        act(m, "Speichern", self.save_invoice, QKeySequence.StandardKey.Save, True)
+        act(m, "Speichern unter…", self.save_invoice_as, QKeySequence.StandardKey.SaveAs)
+        m.addSeparator()
+        samples = m.addMenu("Beispielrechnung laden")
+        for name in SAMPLES:
+            act(samples, name, lambda _=False, n=name: self.load_sample(n))
+        m.addSeparator()
+        tb.addSeparator()
+        act(m, "Prüfen", self.run_check, "F5", True)
+        act(m, "ZUGFeRD-PDF erstellen…", self.create_pdf, "Ctrl+E", True)
+        act(m, "XML exportieren…", self.export_xml)
+        act(m, "Vorhandene ZUGFeRD-PDF prüfen…", self.check_existing_pdf)
+        m.addSeparator()
+        act(m, "Beenden", self.close, QKeySequence.StandardKey.Quit)
+
+        m = mb.addMenu("&Vorlage")
+        act(m, "Absender als Vorlage speichern", self.save_template)
+        act(m, "Absender aus Vorlage laden", self.load_template)
+
+        m = mb.addMenu("&Hilfe")
+        act(m, "Über AutoFERD", self.about)
+
+    # =========================================================== Modell <-> Formular
+    def collect(self, strict: bool = True) -> Invoice:
+        mode = self.mode_group.checkedId()
+        number = self.number.text().strip()
+        try:
+            prepaid = to_decimal(self.prepaid.text())
+        except ValueError:
+            if strict:
+                raise ValueError("„Bereits gezahlt“ ist keine gültige Zahl.")
+            prepaid = Decimal("0")
+        return Invoice(
+            profile=self.profile.currentData(),
+            number=number,
+            type_code=self.type_code.currentData(),
+            issue_date=from_qdate(self.issue_date.date()),
+            currency="EUR",
+            delivery_date=from_qdate(self.delivery_date.date()) if mode == 0 else None,
+            period_start=from_qdate(self.period_start.date()) if mode == 1 else None,
+            period_end=from_qdate(self.period_end.date()) if mode == 1 else None,
+            due_date=self.due_date.value(),
+            payment_terms=self.payment_terms.text(),
+            payment_means=self.payment_means.currentData(),
+            payment_reference=self.payment_reference.text().strip() or number,
+            buyer_reference=self.buyer_reference.text(),
+            order_reference=self.order_reference.text(),
+            contract_reference=self.contract_reference.text(),
+            preceding_invoice=self.preceding_invoice.text(),
+            preceding_invoice_date=self.preceding_date.value(),
+            note=self.note.toPlainText(),
+            prepaid_amount=prepaid,
+            exemption_reasons=self.items.reasons(),
+            seller=self.seller_form.value(),
+            buyer=self.buyer_form.value(),
+            bank=self.bank_form.value(),
+            items=self.items.items(strict=strict),
+        )
+
+    def populate(self, inv: Invoice) -> None:
+        self._loading = True
+        try:
+            set_combo(self.profile, inv.profile)
+            set_combo(self.type_code, inv.type_code)
+            self.number.setText(inv.number)
+            self.issue_date.setDate(to_qdate(inv.issue_date))
+            if inv.period_start and inv.period_end:
+                self.mode_group.button(1).setChecked(True)
+                self.period_start.setDate(to_qdate(inv.period_start))
+                self.period_end.setDate(to_qdate(inv.period_end))
+            elif inv.delivery_date:
+                self.mode_group.button(0).setChecked(True)
+                self.delivery_date.setDate(to_qdate(inv.delivery_date))
+            else:
+                self.mode_group.button(2).setChecked(True)
+            self._on_mode()
+            self.due_date.set_value(inv.due_date)
+            self.payment_terms.setText(inv.payment_terms)
+            set_combo(self.payment_means, inv.payment_means)
+            self.payment_reference.setText(
+                "" if inv.payment_reference == inv.number else inv.payment_reference)
+            self.buyer_reference.setText(inv.buyer_reference)
+            self.order_reference.setText(inv.order_reference)
+            self.contract_reference.setText(inv.contract_reference)
+            self.preceding_invoice.setText(inv.preceding_invoice)
+            self.preceding_date.set_value(inv.preceding_invoice_date)
+            self.note.setPlainText(inv.note)
+            self.prepaid.setText(fmt_money(inv.prepaid_amount).replace(" €", ""))
+            self.seller_form.set_value(inv.seller)
+            self.buyer_form.set_value(inv.buyer)
+            self.bank_form.set_value(inv.bank)
+            self._on_seller_country()
+            self.items.set_items(inv.items)
+            self.items.set_reasons(inv.exemption_reasons)
+        finally:
+            self._loading = False
+        self._on_profile()
+        self._update_live()
+
+    # =========================================================== Ereignisse
+    def _on_changed(self, *_args) -> None:
+        if not self._loading:
+            self._update_timer.start()
+
+    def _on_mode(self, *_args) -> None:
+        mode = self.mode_group.checkedId()
+        self.delivery_date.setEnabled(mode == 0)
+        self.period_start.setEnabled(mode == 1)
+        self.period_end.setEnabled(mode == 1)
+        self._on_changed()
+
+    def _on_profile(self, *_args) -> None:
+        xr = self.profile.currentData() == "XRECHNUNG"
+        self.buyer_ref_label.setText("Leitweg-ID *" if xr else "Käuferreferenz / Leitweg-ID")
+        self._on_changed()
+
+    def _on_seller_country(self, *_args) -> None:
+        country = self.seller_form.fields["address.country"].currentData()
+        self.items.default_rate = COMMON_VAT_RATES.get(country, ["19"])[0]
+
+    def _apply_due_days(self) -> None:
+        self.due_date.set_value(from_qdate(self.issue_date.date())
+                                + timedelta(days=self.due_days.value()))
+
+    def _update_live(self) -> None:
+        try:
+            inv = self.collect(strict=True)
+            totals = compute(inv)
+        except Exception:  # noqa: BLE001 – Live-Anzeige darf nie abstürzen
+            self.items.show_totals(None)
+            self.total_label.setText("Eingaben unvollständig (rot markierte Zahlen prüfen)   ")
+            return
+        self.items.show_totals(totals, inv.currency)
+        self.total_label.setText(
+            f"Netto {fmt_money(totals.tax_basis_total)}   ·   USt {fmt_money(totals.tax_total)}"
+            f"   ·   Brutto {fmt_money(totals.grand_total)}   ")
+        self._update_title(inv)
+
+    def _update_title(self, inv: Invoice | None = None) -> None:
+        name = self.path.name if self.path else "Neue Rechnung"
+        dirty = ""
+        if inv is not None and self._saved_json is not None and inv.to_json() != self._saved_json:
+            dirty = " *"
+        self.setWindowTitle(f"{name}{dirty} – {APP_NAME}")
+
+    # =========================================================== Dateiaktionen
+    def _confirm_discard(self) -> bool:
+        try:
+            current = self.collect(strict=False).to_json()
+        except Exception:  # noqa: BLE001
+            current = None
+        if self._saved_json is None or current == self._saved_json:
+            return True
+        answer = QMessageBox.question(
+            self, APP_NAME, "Die aktuelle Rechnung wurde geändert. Änderungen speichern?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel)
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_invoice()
+        return answer == QMessageBox.StandardButton.Discard
+
+    def new_invoice(self, confirm: bool = True) -> None:
+        if confirm and not self._confirm_discard():
+            return
+        today = date.today()
+        inv = Invoice(issue_date=today, delivery_date=today, due_date=today + timedelta(days=14),
+                      payment_terms="Zahlbar innerhalb von 14 Tagen ohne Abzug.")
+        template = self._read_template()
+        if template:
+            inv.seller = template["seller"]
+            inv.bank = template["bank"]
+            inv.payment_terms = template.get("payment_terms") or inv.payment_terms
+            inv.payment_means = template.get("payment_means") or inv.payment_means
+        last = self.settings.value("last_number", "", str)
+        inv.number = next_number(last) if last else f"RE-{today.year}-0001"
+        self.path = None
+        self.populate(inv)
+        if not inv.items:
+            self.items.add_row()
+        self._mark_saved()
+        self.tabs.setCurrentIndex(TAB_SELLER if not template else TAB_BUYER)
+
+    def load_sample(self, name: str) -> None:
+        if not self._confirm_discard():
+            return
+        self.path = None
+        self.populate(SAMPLES[name](date.today()))
+        self._mark_saved()
+        self.tabs.setCurrentIndex(TAB_ITEMS)
+        self.statusBar().showMessage(f"Beispiel „{name}“ geladen (fiktive Daten).", 5000)
+
+    def open_invoice(self) -> None:
+        if not self._confirm_discard():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Rechnung öffnen", self._last_dir(),
+                                              "AutoFERD-Rechnung (*.json)")
+        if not path:
+            return
+        try:
+            inv = Invoice.load(path)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, APP_NAME, f"Datei konnte nicht gelesen werden:\n{exc}")
+            return
+        self.path = Path(path)
+        self._remember_dir(path)
+        self.populate(inv)
+        self._mark_saved()
+
+    def save_invoice(self) -> bool:
+        if self.path is None:
+            return self.save_invoice_as()
+        try:
+            inv = self.collect()
+        except ValueError as exc:
+            QMessageBox.warning(self, APP_NAME, str(exc))
+            return False
+        inv.save(self.path)
+        self._mark_saved(inv)
+        self.statusBar().showMessage(f"Gespeichert: {self.path}", 4000)
+        return True
+
+    def save_invoice_as(self) -> bool:
+        suggestion = str(Path(self._last_dir()) / f"{self.number.text().strip() or 'rechnung'}.json")
+        path, _ = QFileDialog.getSaveFileName(self, "Rechnung speichern", suggestion,
+                                              "AutoFERD-Rechnung (*.json)")
+        if not path:
+            return False
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        self.path = Path(path)
+        self._remember_dir(path)
+        return self.save_invoice()
+
+    def _mark_saved(self, inv: Invoice | None = None) -> None:
+        try:
+            self._saved_json = (inv or self.collect(strict=False)).to_json()
+        except Exception:  # noqa: BLE001
+            self._saved_json = None
+        self._update_title(inv)
+
+    # =========================================================== Vorlage
+    def _read_template(self) -> dict | None:
+        raw = self.settings.value("template", "", str)
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+            tmp = Invoice.from_dict({"seller": data["seller"], "bank": data["bank"]})
+            return {"seller": tmp.seller, "bank": tmp.bank,
+                    "payment_terms": data.get("payment_terms", ""),
+                    "payment_means": data.get("payment_means", "")}
+        except Exception:  # noqa: BLE001
+            return None
+
+    def save_template(self) -> None:
+        inv = self.collect(strict=False)
+        data = Invoice(seller=inv.seller, bank=inv.bank).to_dict()
+        payload = {"seller": data["seller"], "bank": data["bank"],
+                   "payment_terms": inv.payment_terms, "payment_means": inv.payment_means}
+        self.settings.setValue("template", json.dumps(payload, ensure_ascii=False))
+        self.statusBar().showMessage("Absenderdaten als Vorlage gespeichert.", 4000)
+
+    def load_template(self) -> None:
+        tpl = self._read_template()
+        if not tpl:
+            QMessageBox.information(self, APP_NAME, "Es ist noch keine Vorlage gespeichert.")
+            return
+        self.seller_form.set_value(tpl["seller"])
+        self.bank_form.set_value(tpl["bank"])
+        self._on_seller_country()
+
+    # =========================================================== Prüfung & Export
+    def _collect_or_warn(self) -> Invoice | None:
+        try:
+            return self.collect()
+        except ValueError as exc:
+            QMessageBox.warning(self, APP_NAME, str(exc))
+            return None
+
+    def run_check(self) -> ValidationReport | None:
+        inv = self._collect_or_warn()
+        if inv is None:
+            return None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            report = validate_invoice(inv)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.show_report(report, PROFILES[inv.profile]["xmp_level"])
+        return report
+
+    def show_report(self, report: ValidationReport, profile_label: str = "") -> None:
+        self.findings.clear()
+        style = self.style()
+        for f in report.findings:
+            item = QTreeWidgetItem([f.level, f.code, f.message, f.source])
+            icon = (QStyle.StandardPixmap.SP_MessageBoxCritical if f.level == ERROR
+                    else QStyle.StandardPixmap.SP_MessageBoxWarning)
+            item.setIcon(0, style.standardIcon(icon))
+            item.setData(0, Qt.ItemDataRole.UserRole, f.field)
+            item.setToolTip(2, f.message)
+            self.findings.addTopLevelItem(item)
+        n_err, n_warn = len(report.errors), len(report.warnings)
+        if n_err:
+            text = f"✖ {n_err} Fehler, {n_warn} Warnung(en) – bitte korrigieren."
+            color = "#b00020"
+        else:
+            extra = "" if report.schematron_checked else " (ohne Schematron)"
+            text = (f"✔ Keine Fehler – ZUGFeRD-konform{extra}"
+                    + (f", Profil {profile_label}" if profile_label else "")
+                    + (f" · {n_warn} Hinweis(e)" if n_warn else ""))
+            color = "#1b7a2f"
+        self.check_summary.setText(text)
+        self.check_summary.setStyleSheet(f"color: {color}")
+        self.tabs.setCurrentIndex(TAB_CHECK)
+
+    def _goto_finding(self, item: QTreeWidgetItem, _col: int = 0) -> None:
+        key = item.data(0, Qt.ItemDataRole.UserRole) or ""
+        target = self._field_map.get(key)
+        if target is None and key.startswith("items"):
+            target = self._field_map["items"]
+            row = int(key.split(".")[1]) if "." in key else 0
+            self.items.table.selectRow(row)
+        if target is None:
+            return
+        tab, widget = target
+        self.tabs.setCurrentIndex(tab)
+        widget.setFocus()
+
+    def create_pdf(self) -> None:
+        report = self.run_check()
+        if report is None:
+            return
+        if report.has_errors:
+            QMessageBox.warning(self, APP_NAME, "Die Rechnung enthält noch Fehler. Bitte die "
+                                "markierten Punkte korrigieren und erneut erstellen.")
+            return
+        inv = self.collect()
+        suggestion = str(Path(self._last_dir()) / f"{inv.number or 'rechnung'}.pdf")
+        path, _ = QFileDialog.getSaveFileName(self, "ZUGFeRD-PDF speichern", suggestion,
+                                              "PDF-Dateien (*.pdf)")
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            build_to_file(inv, path)
+        except InvoiceInvalidError as exc:
+            QApplication.restoreOverrideCursor()
+            self.show_report(exc.report)
+            return
+        except Exception as exc:  # noqa: BLE001
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, APP_NAME, f"PDF konnte nicht erstellt werden:\n{exc}")
+            return
+        QApplication.restoreOverrideCursor()
+        self._remember_dir(path)
+        self.settings.setValue("last_number", inv.number)
+        box = QMessageBox(self)
+        box.setWindowTitle(APP_NAME)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(f"ZUGFeRD-PDF erstellt:\n{path}\n\nProfil: "
+                    f"{PROFILES[inv.profile]['xmp_level']} · eingebettet: "
+                    f"{PROFILES[inv.profile]['filename']}")
+        open_btn = box.addButton("PDF öffnen", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Close)
+        box.exec()
+        if box.clickedButton() is open_btn:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _xml_or_warn(self) -> tuple[Invoice, bytes] | None:
+        inv = self._collect_or_warn()
+        if inv is None:
+            return None
+        if not inv.items:
+            QMessageBox.information(self, APP_NAME, "Bitte zuerst Positionen erfassen.")
+            return None
+        return inv, build_xml(inv)
+
+    def show_xml(self) -> None:
+        res = self._xml_or_warn()
+        if res is None:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"{PROFILES[res[0].profile]['filename']} – Vorschau")
+        dlg.resize(820, 640)
+        lay = QVBoxLayout(dlg)
+        view = QPlainTextEdit(res[1].decode("utf-8"))
+        view.setReadOnly(True)
+        view.setFont(QFont("Monospace", 9))
+        lay.addWidget(view)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        dlg.exec()
+
+    def export_xml(self) -> None:
+        res = self._xml_or_warn()
+        if res is None:
+            return
+        inv, xml = res
+        suggestion = str(Path(self._last_dir()) / f"{inv.number or 'rechnung'}.xml")
+        path, _ = QFileDialog.getSaveFileName(self, "XML exportieren", suggestion,
+                                              "XML-Dateien (*.xml)")
+        if path:
+            Path(path).write_bytes(xml)
+            self.statusBar().showMessage(f"XML gespeichert: {path}", 4000)
+
+    def check_existing_pdf(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "ZUGFeRD-PDF prüfen", self._last_dir(),
+                                              "PDF-Dateien (*.pdf)")
+        if not path:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            report = validate_pdf(path)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not report.findings:
+            report.findings.append(Finding("Hinweis", "OK", f"{Path(path).name}: XML, XMP, XSD "
+                                           "und Schematron ohne Befund.", source="PDF"))
+        self.show_report(report)
+
+    # =========================================================== Sonstiges
+    def _last_dir(self) -> str:
+        return self.settings.value("last_dir", str(Path.home()), str)
+
+    def _remember_dir(self, path: str) -> None:
+        self.settings.setValue("last_dir", str(Path(path).parent))
+
+    def about(self) -> None:
+        QMessageBox.about(
+            self, f"Über {APP_NAME}",
+            f"<b>{APP_NAME} {__version__}</b><br><br>"
+            "Erstellt E-Rechnungen nach ZUGFeRD 2.5 / Factur-X 1.09 "
+            "(PDF/A-3 mit eingebettetem XML, UN/CEFACT CII).<br>"
+            "Profile: EN 16931 und XRECHNUNG 3.0.<br><br>"
+            "Prüfung: Pflichtangaben (DE/AT), XSD und EN-16931-Schematron.<br><br>"
+            "Hinweis: Keine Steuer- oder Rechtsberatung.")
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt-API)
+        if self._confirm_discard():
+            event.accept()
+        else:
+            event.ignore()

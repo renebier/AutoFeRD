@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autoferd"
+version = "0.1.0"
+description = "ZUGFeRD-/Factur-X-Rechnungen (PDF/A-3 mit CII-XML) per GUI erstellen"
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = ["zugferd", "factur-x", "xrechnung", "e-rechnung", "en16931", "pdf/a-3"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Natural Language :: German",
+    "Topic :: Office/Business :: Financial :: Accounting",
+]
+dependencies = [
+    "PySide6-Essentials>=6.6",
+    "reportlab>=4.0",
+    "pikepdf>=8.0",
+    "lxml>=5.0",
+    "factur-x>=7.10",
+]
+
+[project.optional-dependencies]
+schematron = ["saxonche>=12.5"]
+dev = ["pytest>=8", "saxonche>=12.5"]
+
+[project.scripts]
+autoferd = "autoferd.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["autoferd*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

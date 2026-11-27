@@ -1,0 +1,366 @@
+"""Sichtteil der Rechnung (menschenlesbares PDF) mit ReportLab.
+
+Alle Texte verwenden die eingebettete TrueType-Schrift „Bitstream Vera“ (wird mit
+ReportLab ausgeliefert). Eingebettete Schriften sind Voraussetzung für PDF/A.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+from datetime import date
+from decimal import Decimal
+from xml.sax.saxutils import escape
+
+import reportlab
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (BaseDocTemplate, Frame, KeepTogether, PageTemplate,
+                                Paragraph, Spacer, Table, TableStyle)
+
+from . import APP_NAME, __version__
+from .calc import Totals, compute, line_net
+from .codes import COUNTRIES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES, UNITS
+from .model import Invoice
+
+FONT = "AutoFERD-Sans"
+FONT_BOLD = "AutoFERD-Sans-Bold"
+FONT_ITALIC = "AutoFERD-Sans-Italic"
+
+ACCENT = colors.Color(0.13, 0.30, 0.53)
+GREY = colors.Color(0.38, 0.38, 0.38)
+LIGHT = colors.Color(0.93, 0.95, 0.98)
+
+PAGE_W, PAGE_H = A4
+LEFT = 25 * mm
+RIGHT = 20 * mm
+
+
+def _register_fonts() -> None:
+    if FONT in pdfmetrics.getRegisteredFontNames():
+        return
+    font_dir = os.path.join(os.path.dirname(reportlab.__file__), "fonts")
+    pdfmetrics.registerFont(TTFont(FONT, os.path.join(font_dir, "Vera.ttf")))
+    pdfmetrics.registerFont(TTFont(FONT_BOLD, os.path.join(font_dir, "VeraBd.ttf")))
+    pdfmetrics.registerFont(TTFont(FONT_ITALIC, os.path.join(font_dir, "VeraIt.ttf")))
+    pdfmetrics.registerFont(TTFont(FONT + "-BoldItalic", os.path.join(font_dir, "VeraBI.ttf")))
+    pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=FONT_BOLD, italic=FONT_ITALIC,
+                                  boldItalic=FONT + "-BoldItalic")
+
+
+# ----------------------------------------------------------------- Formatierung
+
+def fmt_money(value: Decimal, currency: str = "EUR") -> str:
+    sign = "-" if value < 0 else ""
+    text = f"{abs(value):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    symbol = "€" if currency == "EUR" else currency
+    return f"{sign}{text} {symbol}"
+
+
+def fmt_number(value: Decimal) -> str:
+    text = format(value.normalize(), "f")
+    if "." in text:
+        whole, frac = text.split(".")
+    else:
+        whole, frac = text, ""
+    whole = f"{int(whole):,}".replace(",", ".") if whole.lstrip("-").isdigit() else whole
+    return f"{whole},{frac}" if frac else whole
+
+
+def fmt_date(value: date | None) -> str:
+    return value.strftime("%d.%m.%Y") if value else ""
+
+
+def fmt_iban(iban: str) -> str:
+    s = iban.replace(" ", "").upper()
+    return " ".join(s[i:i + 4] for i in range(0, len(s), 4))
+
+
+def _fit_string(canvas, x: float, y: float, text: str, max_width: float,
+                font: str = FONT, size: float = 6.8, min_size: float = 5.4) -> None:
+    """Schreibt Text in eine Spalte; verkleinert die Schrift und kürzt notfalls."""
+    while size > min_size and pdfmetrics.stringWidth(text, font, size) > max_width:
+        size -= 0.2
+    while text and pdfmetrics.stringWidth(text, font, size) > max_width:
+        text = text[:-2] + "…"
+    canvas.setFont(font, size)
+    canvas.drawString(x, y, text)
+
+
+def _p(text: str, style: ParagraphStyle) -> Paragraph:
+    return Paragraph(escape(text).replace("\n", "<br/>"), style)
+
+
+# ----------------------------------------------------------------- Rendering
+
+def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
+    """Erzeugt den Sichtteil als PDF-Bytes (noch ohne PDF/A-3-Anpassungen)."""
+    _register_fonts()
+    totals = totals or compute(invoice)
+    buf = io.BytesIO()
+
+    styles = {
+        "body": ParagraphStyle("body", fontName=FONT, fontSize=9.5, leading=13),
+        "small": ParagraphStyle("small", fontName=FONT, fontSize=7.5, leading=9.5,
+                                textColor=GREY),
+        "cell": ParagraphStyle("cell", fontName=FONT, fontSize=9, leading=11.5),
+        "cell_desc": ParagraphStyle("cell_desc", fontName=FONT, fontSize=8, leading=10,
+                                    textColor=GREY),
+        "cell_r": ParagraphStyle("cell_r", fontName=FONT, fontSize=9, leading=11.5,
+                                 alignment=TA_RIGHT),
+        "head": ParagraphStyle("head", fontName=FONT_BOLD, fontSize=8.5, leading=11,
+                               textColor=colors.white),
+        "head_r": ParagraphStyle("head_r", fontName=FONT_BOLD, fontSize=8.5, leading=11,
+                                 textColor=colors.white, alignment=TA_RIGHT),
+        "title": ParagraphStyle("title", fontName=FONT_BOLD, fontSize=15, leading=19,
+                                textColor=ACCENT),
+        "bold": ParagraphStyle("bold", fontName=FONT_BOLD, fontSize=9.5, leading=13),
+    }
+
+    doc = BaseDocTemplate(
+        buf, pagesize=A4, leftMargin=LEFT, rightMargin=RIGHT, topMargin=20 * mm,
+        bottomMargin=32 * mm,
+        title=f"{INVOICE_TYPES.get(invoice.type_code, 'Rechnung')} {invoice.number}",
+        author=invoice.seller.name, creator=f"{APP_NAME} {__version__}",
+        # Standard wäre Helvetica (nicht eingebettet) – für PDF/A unzulässig
+        initialFontName=FONT, initialFontSize=9,
+    )
+    width = PAGE_W - LEFT - RIGHT
+    first_frame = Frame(LEFT, doc.bottomMargin, width, PAGE_H - 103 * mm - doc.bottomMargin,
+                        id="first", leftPadding=0, rightPadding=0, topPadding=0)
+    later_frame = Frame(LEFT, doc.bottomMargin, width, PAGE_H - 20 * mm - doc.bottomMargin,
+                        id="later", leftPadding=0, rightPadding=0, topPadding=0)
+
+    def on_first(canvas, _doc):
+        _draw_letterhead(canvas, invoice, styles)
+        _draw_footer(canvas, invoice, styles)
+
+    def on_later(canvas, _doc):
+        canvas.setFont(FONT, 8)
+        canvas.setFillColor(GREY)
+        canvas.drawString(LEFT, PAGE_H - 13 * mm,
+                          f"{invoice.seller.name} · Rechnung {invoice.number}")
+        _draw_footer(canvas, invoice, styles)
+
+    doc.addPageTemplates([
+        PageTemplate(id="First", frames=[first_frame], onPage=on_first, autoNextPageTemplate="Later"),
+        PageTemplate(id="Later", frames=[later_frame], onPage=on_later),
+    ])
+
+    story = []
+    type_label = INVOICE_TYPES.get(invoice.type_code, "Rechnung").split(" (")[0]
+    story.append(_p(f"{type_label} Nr. {invoice.number}", styles["title"]))
+    story.append(Spacer(1, 4 * mm))
+    if invoice.note.strip():
+        story.append(_p(invoice.note.strip(), styles["body"]))
+        story.append(Spacer(1, 4 * mm))
+    if invoice.preceding_invoice.strip():
+        ref = f"Bezug: Rechnung Nr. {invoice.preceding_invoice.strip()}"
+        if invoice.preceding_invoice_date:
+            ref += f" vom {fmt_date(invoice.preceding_invoice_date)}"
+        story.append(_p(ref, styles["body"]))
+        story.append(Spacer(1, 3 * mm))
+
+    story.append(_items_table(invoice, totals, styles, width))
+    story.append(Spacer(1, 3 * mm))
+    story.append(KeepTogether(_totals_table(invoice, totals, styles, width)))
+    story.append(Spacer(1, 6 * mm))
+
+    for b in totals.breakdown:
+        if b.exemption_reason:
+            story.append(_p(f"Hinweis: {b.exemption_reason}", styles["bold"]))
+    if any(b.exemption_reason for b in totals.breakdown):
+        story.append(Spacer(1, 3 * mm))
+
+    story.extend(_payment_block(invoice, totals, styles))
+    doc.build(story)
+    return buf.getvalue()
+
+
+def _draw_letterhead(canvas, invoice: Invoice, styles) -> None:
+    s = invoice.seller
+    # Firmenname rechts oben
+    canvas.setFillColor(ACCENT)
+    canvas.setFont(FONT_BOLD, 16)
+    canvas.drawRightString(PAGE_W - RIGHT, PAGE_H - 22 * mm, s.name)
+    canvas.setFillColor(GREY)
+    canvas.setFont(FONT, 8.5)
+    lines = [s.address.line1, s.address.line2,
+             f"{s.address.postcode} {s.address.city}".strip(),
+             COUNTRIES.get(s.address.country, s.address.country)]
+    y = PAGE_H - 27 * mm
+    for line in [l for l in lines if l]:
+        canvas.drawRightString(PAGE_W - RIGHT, y, line)
+        y -= 3.8 * mm
+
+    # Anschriftenfeld (DIN 5008 Form B: 45 mm von oben, 20 mm links)
+    top = PAGE_H - 45 * mm
+    sender = " · ".join(x for x in [s.name, s.address.line1,
+                                    f"{s.address.postcode} {s.address.city}".strip()] if x)
+    canvas.setFont(FONT, 7)
+    canvas.setFillColor(GREY)
+    canvas.drawString(20 * mm, top - 5 * mm, sender[:95])
+    canvas.setStrokeColor(GREY)
+    canvas.setLineWidth(0.3)
+    canvas.line(20 * mm, top - 6 * mm, 105 * mm, top - 6 * mm)
+
+    b = invoice.buyer
+    addr = [b.name, b.contact_name and f"z. Hd. {b.contact_name}", b.address.line1,
+            b.address.line2, f"{b.address.postcode} {b.address.city}".strip()]
+    if b.address.country and b.address.country != s.address.country:
+        addr.append(COUNTRIES.get(b.address.country, b.address.country).upper())
+    canvas.setFillColor(colors.black)
+    y = top - 11 * mm
+    for i, line in enumerate([l for l in addr if l]):
+        canvas.setFont(FONT_BOLD if i == 0 else FONT, 10)
+        canvas.drawString(20 * mm, y, line[:60])
+        y -= 4.6 * mm
+
+    # Informationsblock rechts
+    info = [("Rechnungsnummer", invoice.number),
+            ("Rechnungsdatum", fmt_date(invoice.issue_date))]
+    if invoice.delivery_date:
+        info.append(("Leistungsdatum", fmt_date(invoice.delivery_date)))
+    if invoice.period_start and invoice.period_end:
+        info.append(("Leistungszeitraum",
+                     f"{fmt_date(invoice.period_start)} – {fmt_date(invoice.period_end)}"))
+    if invoice.due_date:
+        info.append(("Fällig am", fmt_date(invoice.due_date)))
+    if invoice.order_reference:
+        info.append(("Ihre Bestellung", invoice.order_reference))
+    if invoice.buyer_reference:
+        label = "Leitweg-ID" if invoice.profile == "XRECHNUNG" else "Ihre Referenz"
+        info.append((label, invoice.buyer_reference))
+    if b.party_id:
+        info.append(("Kundennummer", b.party_id))
+    if b.vat_id:
+        info.append(("Ihre USt-IdNr.", b.vat_id))
+    x_label, x_value = 120 * mm, PAGE_W - RIGHT
+    y = top - 6 * mm
+    for label, value in info:
+        canvas.setFont(FONT, 8.5)
+        canvas.setFillColor(GREY)
+        canvas.drawString(x_label, y, label)
+        canvas.setFillColor(colors.black)
+        canvas.drawRightString(x_value, y, value)
+        y -= 4.4 * mm
+
+
+def _draw_footer(canvas, invoice: Invoice, styles) -> None:
+    s, bank = invoice.seller, invoice.bank
+    cols = [
+        [s.name, s.address.line1, f"{s.address.postcode} {s.address.city}".strip()],
+        [s.contact_name, s.phone and f"Tel. {s.phone}", s.email],
+        [s.vat_id and f"USt-IdNr.: {s.vat_id}", s.tax_number and f"St.-Nr.: {s.tax_number}",
+         s.legal_id],
+        [bank.bank_name, bank.iban and f"IBAN: {fmt_iban(bank.iban)}",
+         bank.bic and f"BIC: {bank.bic}"],
+    ]
+    canvas.setStrokeColor(ACCENT)
+    canvas.setLineWidth(0.6)
+    canvas.line(LEFT, 26 * mm, PAGE_W - RIGHT, 26 * mm)
+    total_w = PAGE_W - LEFT - RIGHT
+    shares = [0.22, 0.26, 0.22, 0.30]
+    canvas.setFillColor(GREY)
+    x = LEFT
+    for share, col in zip(shares, cols):
+        y = 22.5 * mm
+        for line in [l for l in col if l]:
+            _fit_string(canvas, x, y, line, share * total_w - 2 * mm)
+            y -= 3.2 * mm
+        x += share * total_w
+    profile = PROFILES[invoice.profile]["xmp_level"]
+    canvas.setFont(FONT_ITALIC, 6.5)
+    canvas.drawString(LEFT, 9 * mm,
+                      f"E-Rechnung nach ZUGFeRD 2.5 / Factur-X 1.09 (Profil {profile}). "
+                      f"Maßgeblich sind die eingebetteten strukturierten Daten.")
+    canvas.drawRightString(PAGE_W - RIGHT, 9 * mm, f"Seite {canvas.getPageNumber()}")
+
+
+def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
+    head = [_p("Pos", st["head"]), _p("Bezeichnung", st["head"]), _p("Menge", st["head_r"]),
+            _p("Einheit", st["head"]), _p("Einzelpreis", st["head_r"]), _p("USt", st["head_r"]),
+            _p("Betrag", st["head_r"])]
+    rows = [head]
+    for idx, item in enumerate(invoice.items, start=1):
+        desc = [_p(item.name, st["cell"])]
+        extra = " · ".join(x for x in [item.item_id and f"Art.-Nr. {item.item_id}",
+                                       item.description] if x)
+        if extra:
+            desc.append(_p(extra, st["cell_desc"]))
+        vat = f"{fmt_number(item.vat_rate)} %" if item.vat_category in ("S", "Z") else item.vat_category
+        rows.append([
+            _p(str(idx), st["cell"]), desc, _p(fmt_number(item.quantity), st["cell_r"]),
+            _p(UNITS.get(item.unit, item.unit), st["cell"]),
+            _p(fmt_money(item.unit_price, invoice.currency), st["cell_r"]),
+            _p(vat, st["cell_r"]),
+            _p(fmt_money(line_net(item), invoice.currency), st["cell_r"]),
+        ])
+    col = [11 * mm, None, 16 * mm, 20 * mm, 24 * mm, 14 * mm, 26 * mm]
+    fixed = sum(c for c in col if c)
+    col[1] = width - fixed
+    table = Table(rows, colWidths=col, repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), ACCENT),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT]),
+        ("LINEBELOW", (0, -1), (-1, -1), 0.5, ACCENT),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("FONTNAME", (0, 0), (-1, -1), FONT),
+    ]))
+    return table
+
+
+def _totals_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
+    cur = invoice.currency
+    rows = [["Summe netto", fmt_money(totals.line_total, cur)]]
+    for b in totals.breakdown:
+        if b.rate is not None and b.category in ("S", "Z"):
+            label = f"USt {fmt_number(b.rate)} % auf {fmt_money(b.basis, cur)}"
+        else:
+            label = f"USt Kategorie {b.category} auf {fmt_money(b.basis, cur)}"
+        rows.append([label, fmt_money(b.tax, cur)])
+    rows.append(["Gesamtbetrag", fmt_money(totals.grand_total, cur)])
+    if totals.prepaid:
+        rows.append(["Bereits gezahlt", fmt_money(-totals.prepaid, cur)])
+        rows.append(["Zahlbetrag", fmt_money(totals.due_payable, cur)])
+    table = Table(rows, colWidths=[width - 40 * mm, 40 * mm], hAlign="RIGHT")
+    last = len(rows) - 1
+    grand_row = rows.index(["Gesamtbetrag", fmt_money(totals.grand_total, cur)])
+    table.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (-1, -1), FONT),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
+        ("FONTNAME", (0, grand_row), (-1, grand_row), FONT_BOLD),
+        ("FONTNAME", (0, last), (-1, last), FONT_BOLD),
+        ("LINEABOVE", (0, grand_row), (-1, grand_row), 0.6, colors.black),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    return table
+
+
+def _payment_block(invoice: Invoice, totals: Totals, st) -> list:
+    out = []
+    if invoice.payment_terms.strip():
+        out.append(_p(f"Zahlungsbedingungen: {invoice.payment_terms.strip()}", st["body"]))
+    bank = invoice.bank
+    if invoice.payment_means in ("58", "30") and bank.iban:
+        text = (f"Bitte überweisen Sie {fmt_money(totals.due_payable, invoice.currency)}"
+                + (f" bis zum {fmt_date(invoice.due_date)}" if invoice.due_date else "")
+                + f" auf folgendes Konto: IBAN {fmt_iban(bank.iban)}"
+                + (f", BIC {bank.bic}" if bank.bic else "")
+                + (f" ({bank.bank_name})" if bank.bank_name else "")
+                + (f". Verwendungszweck: {invoice.payment_reference}"
+                   if invoice.payment_reference else "") + ".")
+        out.append(Spacer(1, 2 * mm))
+        out.append(_p(text, st["body"]))
+    elif invoice.payment_means:
+        out.append(_p(f"Zahlungsart: {PAYMENT_MEANS.get(invoice.payment_means, '')}", st["body"]))
+    return out
