@@ -225,7 +225,7 @@ class LogoForm(QGroupBox):
         lay.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.info = QLabel()
-        self.info.setStyleSheet("color: gray")
+        self.info.setObjectName("Hint")
         self.info.setWordWrap(True)
         lay.addWidget(self.info)
 
@@ -372,11 +372,10 @@ class DesignForm(QWidget):
                                        "Amtsgericht Berlin HRB 123456")
         form.addRow("Zusätzliche Fußzeile", self.footer)
         entries = [f"<b>{k}</b> {v}" for k, v in PLACEHOLDERS.items()]
-        half = (len(entries) + 1) // 2
         # feste Zeilen statt Umbruch: Qt überschätzt sonst die Höhe im Formular
-        help_text = QLabel("Platzhalter: " + " · ".join(entries[:half]) + "<br>"
-                           + " · ".join(entries[half:]))
-        help_text.setStyleSheet("color: gray")
+        lines = [" · ".join(entries[i:i + 3]) for i in range(0, len(entries), 3)]
+        help_text = QLabel("Platzhalter: " + "<br>".join(lines))
+        help_text.setObjectName("Hint")
         form.addRow("", help_text)
         lay.addWidget(text_box)
 

@@ -1,6 +1,7 @@
 """Sichtteil der Rechnung (ReportLab) und Formatierungsfunktionen."""
 
 import io
+import re
 from datetime import date
 from decimal import Decimal as D
 
@@ -167,3 +168,98 @@ class TestLogo:
         invoice.logo.width_mm = D("80")
         invoice.seller.name = "Sehr lange Firmenbezeichnung Unternehmensberatung GmbH & Co. KG"
         assert "Co. KG" in pdf_text(render_pdf(invoice))
+
+
+class TestTaxDisplay:
+    """Steuerausweis im Sichtteil folgt exakt den USt-Kategorien des XML.
+
+    Nur S (Normal-/ermäßigter Satz) und Z (Nullsatz) weisen Umsatzsteuer aus; alle anderen
+    Kategorien erhalten ausschließlich ihren Pflichthinweis.
+    """
+
+    VAT_LINE = re.compile(r"USt \d+(,\d+)? % auf")
+
+    @staticmethod
+    def last_page_text(data: bytes) -> str:
+        return PdfReader(io.BytesIO(data)).pages[-1].extract_text()
+
+    @staticmethod
+    def only(invoice, category, rate="0"):
+        invoice.items = [LineItem("Leistung", quantity=D("1"), unit_price=D("100"),
+                                  vat_category=category, vat_rate=D(rate))]
+        return invoice
+
+    @pytest.mark.parametrize("category,rate,line", [
+        ("S", "19", "USt 19 % auf 100,00 € 19,00 €"),
+        ("S", "7", "USt 7 % auf 100,00 € 7,00 €"),
+        ("Z", "0", "USt 0 % auf 100,00 € 0,00 €"),
+    ])
+    def test_vat_shown_for_s_and_z(self, invoice, category, rate, line):
+        text = pdf_text(render_pdf(self.only(invoice, category, rate)))
+        assert line in text
+        assert "Steuerart: Umsatzsteuer (USt)" in text
+        assert "Summe netto" in text
+
+    @pytest.mark.parametrize("category,hint", [
+        ("E", "Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG"),
+        ("AE", "Steuerschuldnerschaft des Leistungsempfängers"),
+        ("K", "Steuerfreie innergemeinschaftliche Lieferung"),
+        ("G", "Steuerfreie Ausfuhrlieferung"),
+        ("O", "Nicht im Inland steuerbare Leistung"),
+    ])
+    def test_no_vat_for_other_categories(self, invoice, category, hint):
+        text = pdf_text(render_pdf(self.only(invoice, category)))
+        assert f"Hinweis: {hint}" in text
+        assert not self.VAT_LINE.search(text)
+        assert "Steuerart" not in text and "Summe netto" not in text
+        assert "Steuerbetrag" not in text
+        assert "Gesamtbetrag 100,00 €" in text
+
+    def test_no_vat_column_without_vat(self, invoice):
+        text = pdf_text(render_pdf(self.only(invoice, "E")))
+        header = next(line for line in text.splitlines() if line.startswith("Pos"))
+        assert "USt" not in header
+
+    def test_mixed_invoice(self, invoice):
+        invoice.items = [
+            LineItem("Lizenz", quantity=D("1"), unit_price=D("100"), vat_rate=D("19")),
+            LineItem("Beratung RC", quantity=D("1"), unit_price=D("50"), vat_category="AE"),
+        ]
+        invoice.buyer.vat_id = "ATU12345678"
+        text = pdf_text(render_pdf(invoice))
+        assert "USt 19 % auf 100,00 € 19,00 €" in text
+        assert "Hinweis (RC): Steuerschuldnerschaft des Leistungsempfängers" in text
+        assert "Gesamtbetrag 169,00 €" in text
+        # Aufstellung: USt nur in der S-Zeile, RC-Zeile ohne Steuer
+        assert "USt S – steuerpflichtig 19 % 100,00 € 19,00 € 119,00 €" in text
+        assert "– AE – Reverse Charge – 50,00 € – 50,00 €" in text
+        assert "Summe 150,00 € 19,00 € 169,00 €" in text
+        assert re.search(r"Beratung RC 1 Stück 50,00 € RC 50,00 €", text)
+
+    def test_summary_is_last_block(self, invoice):
+        invoice.design.closing_text = "Mit freundlichen Grüßen"
+        text = pdf_text(render_pdf(invoice))
+        pos = text.index("Steuerart: Umsatzsteuer (USt)")
+        assert pos > text.index("Bitte überweisen Sie")
+        assert pos > text.index("Mit freundlichen Grüßen")
+
+    def test_summary_rows(self, invoice):
+        text = pdf_text(render_pdf(invoice))
+        assert "USt S – steuerpflichtig 19 % 1.327,50 € 252,23 € 1.579,73 €" in text
+        assert "USt S – steuerpflichtig 7 % 79,80 € 5,59 € 85,39 €" in text
+        assert "Summe 1.407,30 € 257,82 € 1.665,12 €" in text
+
+    def test_summary_on_last_page_for_long_invoice(self, invoice):
+        invoice.items = [LineItem(f"Position {i}", quantity=D("1"), unit_price=D("1"))
+                         for i in range(70)]
+        data = render_pdf(invoice)
+        assert len(PdfReader(io.BytesIO(data)).pages) >= 2
+        assert "Steuerart: Umsatzsteuer (USt)" in self.last_page_text(data)
+
+    def test_samples(self):
+        from autoferd.samples import sample_reverse_charge, sample_small_business
+
+        rc = pdf_text(render_pdf(sample_reverse_charge()))
+        assert not self.VAT_LINE.search(rc) and "Steuerart" not in rc
+        ku = pdf_text(render_pdf(sample_small_business()))
+        assert not self.VAT_LINE.search(ku) and "Gesamtbetrag 650,00 €" in ku

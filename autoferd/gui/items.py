@@ -22,12 +22,12 @@ from PySide6.QtWidgets import (
 )
 
 from ..calc import Totals, line_net
-from ..codes import UNITS, VAT_CATEGORIES
+from ..codes import UNITS, VAT_CATEGORIES, VAT_SHOWN
 from ..model import LineItem, to_decimal
-from ..pdf_render import fmt_money, fmt_number
+from ..pdf_render import fmt_money, fmt_number, fmt_rate
 from .widgets import make_combo, set_combo
 
-COLS = ["Bezeichnung *", "Beschreibung", "Art.-Nr.", "Menge", "Einheit", "Einzelpreis netto",
+COLS = ["Bezeichnung *", "Beschreibung", "Art.-Nr.", "Menge", "Einheit", "Preis netto",
         "USt-Kategorie", "USt %", "Betrag netto"]
 C_NAME, C_DESC, C_ID, C_QTY, C_UNIT, C_PRICE, C_CAT, C_RATE, C_NET = range(len(COLS))
 NUMERIC = (C_QTY, C_PRICE, C_RATE)
@@ -55,10 +55,11 @@ class ItemsWidget(QWidget):
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setDefaultSectionSize(34)
         hdr = self.table.horizontalHeader()
         hdr.setSectionResizeMode(C_NAME, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(C_DESC, QHeaderView.ResizeMode.Stretch)
-        for c, w in ((C_ID, 80), (C_QTY, 70), (C_UNIT, 130), (C_PRICE, 110), (C_CAT, 240),
+        for c, w in ((C_ID, 80), (C_QTY, 70), (C_UNIT, 140), (C_PRICE, 110), (C_CAT, 250),
                      (C_RATE, 60), (C_NET, 110)):
             self.table.setColumnWidth(c, w)
         self.table.itemChanged.connect(self._on_item_changed)
@@ -274,11 +275,19 @@ class ItemsWidget(QWidget):
         if totals is None:
             self.totals_label.setText("<i>Eingaben unvollständig</i>")
             return
-        rows = [("Summe netto", fmt_money(totals.line_total, currency))]
-        for b in totals.breakdown:
-            percent = b.rate is not None and b.category in ("S", "Z")
-            label = f"USt {fmt_number(b.rate)} %" if percent else f"USt Kat. {b.category}"
-            rows.append((f"{label} auf {fmt_money(b.basis, currency)}", fmt_money(b.tax, currency)))
+        # wie im PDF: Umsatzsteuer nur bei Kategorien mit Steuerausweis (S/Z)
+        vat_groups = [b for b in totals.breakdown if b.category in VAT_SHOWN]
+        other = [b for b in totals.breakdown if b.category not in VAT_SHOWN]
+        rows = []
+        if vat_groups:
+            rows.append(("Summe netto", fmt_money(totals.line_total, currency)))
+            for b in vat_groups:
+                rows.append((f"USt {fmt_rate(b.rate)} auf {fmt_money(b.basis, currency)}",
+                             fmt_money(b.tax, currency)))
+        for b in other:
+            short = VAT_CATEGORIES[b.category]["short"]
+            rows.append((f"<span style='color:#66788A'>davon {short} (ohne USt)</span>",
+                         f"<span style='color:#66788A'>{fmt_money(b.basis, currency)}</span>"))
         rows.append(("<b>Gesamtbetrag</b>", f"<b>{fmt_money(totals.grand_total, currency)}</b>"))
         if totals.prepaid:
             rows.append(("Bereits gezahlt", fmt_money(-totals.prepaid, currency)))

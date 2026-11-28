@@ -13,7 +13,11 @@ Mit AutoFERD trägt man Rechnungsdaten in ein Formular ein. Das Programm erzeugt
 
 ## Funktionen
 
-- **Grafische Oberfläche (PySide6/Qt)** mit Registerkarten für Rechnungssteller, Empfänger, Rechnungsdaten, Positionen sowie Prüfen & Export.
+- **Moderne Oberfläche (PySide6/Qt):**
+  - Kopfbanner mit Live-Gesamtbetrag, Rechnungsnummer und Profil
+  - Registerkarten für Rechnungssteller, Empfänger, Rechnung, Positionen, Gestaltung sowie Prüfen & Export
+  - Werkzeugleiste mit Symbolen und farbige Prüfbanner
+  - einheitliches helles Design auf Windows, macOS und Linux, mit eigenem App-Symbol (auch für die EXE)
 - **Live-Berechnung** von Positionsbeträgen, USt-Aufschlüsselung je Steuersatz und Gesamtbetrag. Die Rundung folgt EN 16931 (kaufmännisch, `Decimal`).
 - **ZUGFeRD-Profile:**
   - **EN 16931** (Standard für B2B) mit eingebetteter `factur-x.xml`
@@ -29,6 +33,12 @@ Mit AutoFERD trägt man Rechnungsdaten in ein Formular ein. Das Programm erzeugt
 
   Befreiungsgründe werden automatisch ergänzt (inkl. VATEX-Codes).
 - **PDF/A-3b** mit eingebetteten Schriften, sRGB-OutputIntent, XMP-Metadaten samt Factur-X-Extension-Schema, `AFRelationship=Alternative` und `/AF`-Verknüpfung.
+- **Steuerausweis exakt nach XML:** Die PDF zeigt Umsatzsteuer nur, wenn das XML sie ausweist:
+
+  | USt-Kategorie im XML | Anzeige in der PDF |
+  |---|---|
+  | S (Normal-/ermäßigter Satz), Z (Nullsatz) | „USt 19 % auf …“ mit Steuerbetrag, USt-Spalte und am Ende die Aufstellung **„Steuerart: Umsatzsteuer (USt)“** |
+  | E (z. B. Kleinunternehmer § 19 UStG), AE (Reverse Charge), K (innergemeinschaftlich), G (Ausfuhr), O (nicht steuerbar) | **kein** USt-Ausweis, nur der Pflichthinweis (z. B. „Steuerschuldnerschaft des Leistungsempfängers“) |
 - **Dreistufige Prüfung** vor dem Export:
   1. Pflichtangaben mit verständlichen deutschen Meldungen. Dazu gehören die Regeln für Deutschland (§ 14 UStG), Österreich (§ 11 UStG 1994, z. B. UID des Empfängers ab 10.000 €) und XRechnung (BR-DE).
   2. **XSD** (offizielles Schema Factur-X 1.09.2)
@@ -149,13 +159,18 @@ Exit-Codes: `0` = in Ordnung, `1` = Prüfung mit Fehlern, `2` = Erstellung wegen
 | PDF/A-3 | `autoferd/pdfa.py`: `pdfaid:part=3`, `conformance=B`, sRGB-OutputIntent, alle Schriften eingebettet, /Info inhaltsgleich mit XMP |
 | Factur-X-XMP | Extension-Schema für `urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#` mit `DocumentType`, `DocumentFileName`, `Version`, `ConformanceLevel` |
 | Einbettung | `/EmbeddedFiles` und `/AF` am Katalog, Filespec mit `/AFRelationship /Alternative`, MIME-Typ `text/xml` |
-| Maßgeblicher Teil | Der XML-Teil (deutsches BMF-Schreiben). Der Sichtteil wird aus denselben Daten erzeugt. |
+| Maßgeblicher Teil | Der XML-Teil (deutsches BMF-Schreiben). Der Sichtteil wird aus denselben Daten erzeugt und automatisch gegen das XML geprüft (Beträge, Steuerausweis, Hinweise, Positionen). |
 
 ### Externe Gegenprüfung mit Mustang
 
-Alle Beispielrechnungen werden mit dem unabhängigen Validator **Mustang 2.26.0** geprüft:
+Ein **Prüfkatalog mit 24 Rechnungsvarianten** (`tests/variants.py`) deckt die typischen Geschäftsfälle ab:
+- alle USt-Kategorien (S, Z, E, AE, K, G, O) und gemischte Sätze
+- Gutschrift (381), Korrekturrechnung (384), Teilrechnung mit Anzahlung (326)
+- Leistungszeitraum, Rundungsgrenzfälle, negative Positionen, mehrseitige Rechnungen
+- Bar- und Kartenzahlung, XRechnung, Österreich mit drei Steuersätzen, Logo und Gestaltung
 
-- PDF/A-3b über **veraPDF**: konform, 0 Fehler bei rund 3.900 Prüfungen
+Jede Variante wird mit dem unabhängigen Validator **Mustang 2.26.0** geprüft. Ergebnis: **alle gültig, 0 Fehler, 0 Warnungen**.
+- PDF/A-3b über **veraPDF**: konform, 0 Fehler bei rund 3.900 Prüfungen je Datei
 - XML und Schematron: gültig, beim Profil XRECHNUNG inklusive der **KoSIT-Regeln (BR-DE)**
 
 Eine Gegenprobe zeigt, dass die Prüfung greift: Eine XRechnung ohne Leitweg-ID wird mit **BR-DE-15** abgelehnt.
@@ -190,12 +205,13 @@ autoferd/
 ├── pdf_render.py   Sichtteil (ReportLab)
 ├── logo.py         Logo-Import und PDF/A-Normalisierung (Pillow)
 ├── design.py       Gestaltung: Farben, Platzhalter
+├── branding.py     App-Symbol (PNG/ICO)
 ├── templates.py    Rechnungsvorlagen: Bausteine, Ablage, Import/Export
 ├── pdfa.py         PDF/A-3 + Einbettung (pikepdf)
 ├── validate.py     Pflichtangaben, XSD, Schematron, PDF-Prüfung
 ├── builder.py      Gesamtablauf
 ├── samples.py      Beispielrechnungen (fiktiv)
-└── gui/            PySide6-Oberfläche (inkl. Selbsttest --selftest)
+└── gui/            PySide6-Oberfläche, style.py (Design), Selbsttest --selftest
 tests/
 ├── unit/           Module einzeln: Codelisten, Modell, Berechnung, XML, PDF, PDF/A, Prüfregeln, CLI
 ├── gui/            Oberfläche headless (Formulare, Positionstabelle, Hauptfenster, Selbsttest)
@@ -217,13 +233,13 @@ ruff check .                   # Lint
 MUSTANG_JAR=/pfad/Mustang-CLI-2.26.0.jar pytest -m mustang   # externe Prüfung (Java nötig)
 ```
 
-Die Suite umfasst rund 480 Tests bei etwa 94 % Zweigabdeckung. Dazu gehören tabellengesteuerte Tests für jede Prüfregel, Vorlagen- und Gestaltungstests, Logo-Tests für alle Bildformate und Farbmodelle, Strukturtests des XML per XPath, viele XSD-Varianten optionaler Felder, PDF/A-Metadaten, Textinhalt des Sichtteils und GUI-Bedienabläufe.
+Die Suite umfasst rund 650 Tests bei etwa 94 % Zweigabdeckung. Dazu gehören der Prüfkatalog (24 Varianten, Konsistenz von PDF und XML), tabellengesteuerte Tests für jede Prüfregel, Vorlagen- und Gestaltungstests, Logo-Tests für alle Bildformate und Farbmodelle, Strukturtests des XML per XPath, viele XSD-Varianten optionaler Felder, PDF/A-Metadaten, Textinhalt des Sichtteils und GUI-Bedienabläufe.
 
 ### GitHub Actions
 
 | Workflow | Auslöser | Inhalt |
 |---|---|---|
-| **CI** (`ci.yml`) | jeder Push und Pull Request | Lint (ruff), Tests auf Ubuntu mit Python 3.10–3.13 sowie auf Windows und macOS, Coverage, externe Prüfung aller Beispiel-PDFs mit Mustang/veraPDF |
+| **CI** (`ci.yml`) | jeder Push und Pull Request | Lint (ruff), Tests auf Ubuntu mit Python 3.10–3.13 sowie auf Windows und macOS, Coverage, externe Prüfung aller 24 Katalog-Varianten mit Mustang/veraPDF (0 Fehler, 0 Warnungen verlangt) |
 | **Build EXE** (`build-exe.yml`) | jeder Push, Tags `v*`, manuell | PyInstaller-Build für Windows (`.exe`) und Linux. Jedes Programm wird getestet: CLI erzeugt und prüft eine Rechnung, GUI-Selbsttest. Danach Upload als Artefakt. Bei Tags zusätzlich die vollständige CI und ein GitHub-Release. |
 
 ### EXE lokal bauen

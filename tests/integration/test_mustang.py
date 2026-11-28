@@ -14,6 +14,7 @@ from lxml import etree
 
 from autoferd.builder import build_to_file
 from autoferd.samples import sample_xrechnung
+from tests.variants import VARIANTS
 
 pytestmark = pytest.mark.mustang
 
@@ -30,16 +31,18 @@ def run_mustang(jar: Path, pdf: Path) -> tuple[int, etree._Element]:
     return proc.returncode, etree.fromstring(report[start:].encode("utf-8"))
 
 
-def test_samples_valid(mustang_jar, any_sample, tmp_path):
-    pdf = tmp_path / "rechnung.pdf"
-    build_to_file(any_sample, pdf)
+@pytest.mark.parametrize("variant", list(VARIANTS))
+def test_catalogue_valid(mustang_jar, tmp_path, variant):
+    """Prüfkatalog: jede Variante muss gültig sein – ohne Fehler und ohne Warnungen."""
+    pdf = tmp_path / f"{variant}.pdf"
+    build_to_file(VARIANTS[variant](), pdf)
     code, report = run_mustang(mustang_jar, pdf)
-    pdf_summary = report.find("pdf/summary").get("status")
-    xml_summary = report.find("xml/summary").get("status")
     errors = [e.text for e in report.iter("error")]
-    assert pdf_summary == "valid", f"PDF/A ungültig: {errors}"
-    assert xml_summary == "valid", f"XML ungültig: {errors}"
+    warnings = [w.text for w in report.iter("warning")]
+    assert report.find("pdf/summary").get("status") == "valid", f"PDF/A ungültig: {errors}"
+    assert report.find("xml/summary").get("status") == "valid", f"XML ungültig: {errors}"
     assert report.find("summary").get("status") == "valid"
+    assert not warnings, warnings
     assert code == 0
 
 

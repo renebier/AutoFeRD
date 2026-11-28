@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStyle,
     QTabWidget,
@@ -57,6 +58,7 @@ from ..templates import (
 )
 from ..validate import ERROR, Finding, ValidationReport, validate_invoice, validate_pdf
 from .items import ItemsWidget
+from .style import app_icon, primary_icon, set_state, std_icon
 from .templates_dialog import SaveTemplateDialog, TemplateManagerDialog
 from .widgets import (
     BankForm,
@@ -109,9 +111,20 @@ class MainWindow(QMainWindow):
         self._update_timer = QTimer(self, singleShot=True, interval=120)
         self._update_timer.timeout.connect(self._update_live)
 
-        self.resize(1180, 780)
+        self.resize(1220, 820)
+        self.setWindowIcon(app_icon())
         self.tabs = QTabWidget()
-        self.setCentralWidget(self.tabs)
+        self.tabs.setDocumentMode(True)
+        central = QWidget()
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._build_header())
+        body = QVBoxLayout()
+        body.setContentsMargins(14, 6, 14, 10)
+        body.addWidget(self.tabs)
+        outer.addLayout(body, 1)
+        self.setCentralWidget(central)
         self._build_seller_tab()
         self._build_buyer_tab()
         self._build_invoice_tab()
@@ -121,10 +134,62 @@ class MainWindow(QMainWindow):
         self._build_menu()
 
         self.total_label = QLabel()
+        self.total_label.setObjectName("StatusTotals")
         self.statusBar().addPermanentWidget(self.total_label)
         self.new_invoice(confirm=False)
 
     # =========================================================== Aufbau
+    def _build_header(self) -> QWidget:
+        header = QWidget()
+        header.setObjectName("Header")
+        header.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        lay = QHBoxLayout(header)
+        lay.setContentsMargins(18, 10, 22, 10)
+        lay.setSpacing(12)
+        icon = QLabel()
+        icon.setPixmap(app_icon().pixmap(44, 44))
+        lay.addWidget(icon)
+        titles = QVBoxLayout()
+        titles.setSpacing(0)
+        title = QLabel(APP_NAME)
+        title.setObjectName("HeaderTitle")
+        subtitle = QLabel("E-Rechnungen nach ZUGFeRD 2.5 · Factur-X 1.09 · XRechnung 3.0")
+        subtitle.setObjectName("HeaderSub")
+        titles.addWidget(title)
+        titles.addWidget(subtitle)
+        lay.addLayout(titles)
+        lay.addStretch(1)
+
+        info = QVBoxLayout()
+        info.setSpacing(4)
+        self.header_number = QLabel()
+        self.header_number.setObjectName("HeaderSub")
+        self.header_number.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.header_number.setMinimumWidth(410)
+        self.header_profile = QLabel()
+        self.header_profile.setObjectName("Badge")
+        badge_row = QHBoxLayout()
+        badge_row.addStretch(1)
+        badge_row.addWidget(self.header_profile)
+        info.addWidget(self.header_number)
+        info.addLayout(badge_row)
+        lay.addLayout(info)
+        lay.addSpacing(18)
+
+        total = QVBoxLayout()
+        total.setSpacing(0)
+        caption = QLabel("Gesamtbetrag")
+        caption.setObjectName("HeaderCaption")
+        caption.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.header_total = QLabel("–")
+        self.header_total.setObjectName("HeaderTotal")
+        self.header_total.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.header_total.setMinimumWidth(150)
+        total.addWidget(caption)
+        total.addWidget(self.header_total)
+        lay.addLayout(total)
+        return header
+
     def _build_seller_tab(self) -> None:
         page = QWidget()
         lay = QHBoxLayout(page)
@@ -245,21 +310,23 @@ class MainWindow(QMainWindow):
 
         right = QGroupBox("Zahlung")
         pform = QFormLayout(right)
+        self.due_date = OptionalDate("fällig am")
+        pform.addRow("Fälligkeit", self.due_date)
         due_row = QWidget()
         dl = QHBoxLayout(due_row)
         dl.setContentsMargins(0, 0, 0, 0)
-        self.due_date = OptionalDate("fällig am")
         self.due_days = QSpinBox()
         self.due_days.setRange(0, 365)
         self.due_days.setSuffix(" Tage")
         self.due_days.setValue(14)
-        btn = QPushButton("übernehmen")
+        self.due_days.setMinimumWidth(100)
+        btn = QPushButton("Fälligkeit setzen")
         btn.setToolTip("Fälligkeit = Rechnungsdatum + Zahlungsziel")
         btn.clicked.connect(self._apply_due_days)
-        dl.addWidget(self.due_date, 1)
         dl.addWidget(self.due_days)
         dl.addWidget(btn)
-        pform.addRow("Fälligkeit", due_row)
+        dl.addStretch(1)
+        pform.addRow("Zahlungsziel", due_row)
         self.payment_terms = QLineEdit()
         self.payment_terms.setPlaceholderText("z. B. Zahlbar innerhalb von 14 Tagen ohne Abzug.")
         pform.addRow("Zahlungsbedingungen", self.payment_terms)
@@ -322,23 +389,22 @@ class MainWindow(QMainWindow):
     def _build_check_tab(self) -> None:
         page = QWidget()
         lay = QVBoxLayout(page)
-        self.check_summary = QLabel("Noch nicht geprüft.")
-        f = self.check_summary.font()
-        f.setPointSize(f.pointSize() + 2)
-        f.setBold(True)
-        self.check_summary.setFont(f)
+        self.check_summary = QLabel("Noch nicht geprüft – „Prüfen“ (F5) startet die "
+                                    "Prüfung nach EN 16931 und ZUGFeRD.")
+        self.check_summary.setObjectName("CheckSummary")
+        self.check_summary.setWordWrap(True)
         lay.addWidget(self.check_summary)
         self.findings = QTreeWidget()
         self.findings.setHeaderLabels(["Stufe", "Regel", "Meldung", "Quelle"])
         self.findings.setRootIsDecorated(False)
         self.findings.setWordWrap(True)
         self.findings.setColumnWidth(0, 90)
-        self.findings.setColumnWidth(1, 140)
+        self.findings.setColumnWidth(1, 180)
         self.findings.setColumnWidth(2, 700)
         self.findings.itemDoubleClicked.connect(self._goto_finding)
         lay.addWidget(self.findings, 1)
         hint = QLabel("Doppelklick auf eine Meldung springt zum betroffenen Feld.")
-        hint.setStyleSheet("color: gray")
+        hint.setObjectName("Hint")
         lay.addWidget(hint)
         row = QHBoxLayout()
         for text, slot in (("Prüfen", self.run_check), ("PDF-Vorschau", self.preview_pdf),
@@ -350,8 +416,8 @@ class MainWindow(QMainWindow):
             row.addWidget(b)
         row.addStretch(1)
         self.create_button = QPushButton("ZUGFeRD-PDF erstellen…")
-        self.create_button.setDefault(True)
-        self.create_button.setStyleSheet("font-weight: bold; padding: 6px 16px;")
+        self.create_button.setObjectName("Primary")
+        self.create_button.setIcon(primary_icon())
         self.create_button.clicked.connect(self.create_pdf)
         row.addWidget(self.create_button)
         lay.addLayout(row)
@@ -359,44 +425,46 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self) -> None:
         mb = self.menuBar()
-        tb = self.addToolBar("Aktionen")
-        tb.setMovable(False)
 
-        def act(menu, text, slot, shortcut=None, toolbar=False):
+        def act(menu, text, slot, shortcut=None, icon: str | None = None) -> QAction:
             a = QAction(text, self)
             a.triggered.connect(slot)
             if shortcut:
                 a.setShortcut(shortcut)
-            menu.addAction(a)
-            if toolbar:
-                tb.addAction(a)
+            if icon:
+                a.setIcon(std_icon(self, icon))
+            if menu is not None:
+                menu.addAction(a)
             return a
 
         m = mb.addMenu("&Datei")
-        act(m, "Neue Rechnung", lambda: self.new_invoice(), QKeySequence.StandardKey.New, True)
-        act(m, "Neue Rechnung aus Vorlage…", self.manage_templates, "Ctrl+Shift+N")
-        act(m, "Öffnen…", self.open_invoice, QKeySequence.StandardKey.Open, True)
-        act(m, "Speichern", self.save_invoice, QKeySequence.StandardKey.Save, True)
+        a_new = act(m, "Neue Rechnung", lambda: self.new_invoice(), QKeySequence.StandardKey.New,
+                    "SP_FileIcon")
+        act(m, "Neue Rechnung aus Vorlage…", self.manage_templates, "Ctrl+Shift+N",
+            "SP_FileDialogDetailedView")
+        a_open = act(m, "Öffnen…", self.open_invoice, QKeySequence.StandardKey.Open,
+                     "SP_DialogOpenButton")
+        a_save = act(m, "Speichern", self.save_invoice, QKeySequence.StandardKey.Save,
+                     "SP_DialogSaveButton")
         act(m, "Speichern unter…", self.save_invoice_as, QKeySequence.StandardKey.SaveAs)
         m.addSeparator()
         samples = m.addMenu("Beispielrechnung laden")
         for name in SAMPLES:
             act(samples, name, lambda _=False, n=name: self.load_sample(n))
         m.addSeparator()
-        tb.addSeparator()
-        act(m, "Prüfen", self.run_check, "F5", True)
-        act(m, "PDF-Vorschau", self.preview_pdf, "Ctrl+P", True)
-        act(m, "ZUGFeRD-PDF erstellen…", self.create_pdf, "Ctrl+E", True)
+        a_check = act(m, "Prüfen", self.run_check, "F5", "SP_DialogApplyButton")
+        a_preview = act(m, "PDF-Vorschau", self.preview_pdf, "Ctrl+P",
+                        "SP_FileDialogContentsView")
+        a_create = act(m, "ZUGFeRD-PDF erstellen…", self.create_pdf, "Ctrl+E")
+        a_create.setIcon(primary_icon())
         act(m, "XML exportieren…", self.export_xml)
         act(m, "Vorhandene ZUGFeRD-PDF prüfen…", self.check_existing_pdf)
         m.addSeparator()
         act(m, "Beenden", self.close, QKeySequence.StandardKey.Quit)
 
         m = mb.addMenu("&Vorlagen")
-        a = act(m, "Neue Rechnung aus Vorlage…", self.manage_templates)
-        tb.insertAction(tb.actions()[1], a)  # direkt nach „Neue Rechnung“
-        a.setText("Aus Vorlage…")
-        a.setToolTip("Neue Rechnung aus Vorlage (Strg+Umschalt+N)")
+        act(m, "Neue Rechnung aus Vorlage…", self.manage_templates,
+            icon="SP_FileDialogDetailedView")
         act(m, "Aktuelle Rechnung als Vorlage speichern…",
             lambda: self.save_as_template(ALL_BUT_SETTINGS), "Ctrl+Shift+S")
         act(m, "Absender & Gestaltung als Vorlage speichern…",
@@ -405,6 +473,24 @@ class MainWindow(QMainWindow):
 
         m = mb.addMenu("&Hilfe")
         act(m, "Über AutoFERD", self.about)
+
+        # Werkzeugleiste: häufige Aktionen mit Symbol, Hauptaktion rechts hervorgehoben
+        tb = self.addToolBar("Aktionen")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(18, 18))
+        tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        a_tpl = act(None, "Aus Vorlage", self.manage_templates, icon="SP_FileDialogDetailedView")
+        a_tpl.setToolTip("Neue Rechnung aus Vorlage (Strg+Umschalt+N)")
+        for action in (a_new, a_tpl, a_open, a_save):
+            tb.addAction(action)
+        tb.addSeparator()
+        tb.addAction(a_check)
+        tb.addAction(a_preview)
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        tb.addWidget(spacer)
+        tb.addAction(a_create)
+        tb.widgetForAction(a_create).setObjectName("PrimaryTool")
 
     # =========================================================== Modell <-> Formular
     def collect(self, strict: bool = True) -> Invoice:
@@ -519,8 +605,17 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 – Live-Anzeige darf nie abstürzen
             self.items.show_totals(None)
             self.total_label.setText("Eingaben unvollständig (rot markierte Zahlen prüfen)   ")
+            self.header_total.setText("–")
             return
         self.items.show_totals(totals, inv.currency)
+        type_label = INVOICE_TYPES.get(inv.type_code, "Rechnung").split(" (")[0]
+        text = (f"{type_label} {inv.number or '(ohne Nummer)'}"
+                + (f" · {inv.buyer.name}" if inv.buyer.name else ""))
+        metrics = self.header_number.fontMetrics()
+        self.header_number.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, 400))
+        self.header_number.setToolTip(text)
+        self.header_profile.setText(f"Profil {PROFILES[inv.profile]['xmp_level']}")
+        self.header_total.setText(fmt_money(totals.due_payable, inv.currency))
         self.total_label.setText(
             f"Netto {fmt_money(totals.tax_basis_total)}   ·   USt {fmt_money(totals.tax_total)}"
             f"   ·   Brutto {fmt_money(totals.grand_total)}   ")
@@ -710,15 +805,15 @@ class MainWindow(QMainWindow):
         n_err, n_warn = len(report.errors), len(report.warnings)
         if n_err:
             text = f"✖ {n_err} Fehler, {n_warn} Warnung(en) – bitte korrigieren."
-            color = "#b00020"
+            state = "error"
         else:
             extra = "" if report.schematron_checked else " (ohne Schematron)"
             text = (f"✔ Keine Fehler – ZUGFeRD-konform{extra}"
                     + (f", Profil {profile_label}" if profile_label else "")
                     + (f" · {n_warn} Hinweis(e)" if n_warn else ""))
-            color = "#1b7a2f"
+            state = "ok"
         self.check_summary.setText(text)
-        self.check_summary.setStyleSheet(f"color: {color}")
+        set_state(self.check_summary, state)
         self.tabs.setCurrentIndex(TAB_CHECK)
 
     def _goto_finding(self, item: QTreeWidgetItem, _col: int = 0) -> None:

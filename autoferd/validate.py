@@ -350,12 +350,8 @@ def check_schematron(xml: bytes, profile: str = "EN16931") -> list[Finding] | No
     ignored = _IGNORED.get(profile, set())
     for fa in etree.fromstring(svrl.encode("utf-8")).findall(".//svrl:failed-assert", ns):
         rule = fa.get("id") or "?"
-        location = fa.get("location") or ""
         if rule in ignored:
             continue
-        last_step = location.split("/")[-1]
-        if rule == "PEPPOL-EN16931-R008" and "ApplicableHeaderTradeDelivery" in last_step:
-            continue  # Pflichtelement laut XSD, darf leer sein
         text = " ".join((fa.findtext("svrl:text", namespaces=ns) or "").split())
         level = WARNING if (fa.get("flag") or "").lower() in ("warning", "information") else ERROR
         findings.append(Finding(level, rule, text, source="Schematron"))

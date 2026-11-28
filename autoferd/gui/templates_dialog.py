@@ -75,7 +75,7 @@ class SaveTemplateDialog(QDialog):
         hint = QLabel("Rechnungsnummer und Datum werden nie übernommen. Das Zahlungsziel wird "
                       "in Tagen gespeichert und bei jeder neuen Rechnung neu berechnet.")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: gray")
+        hint.setObjectName("Hint")
         bl.addWidget(hint)
         lay.addWidget(box)
 

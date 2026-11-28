@@ -33,8 +33,18 @@ from reportlab.platypus import (
 )
 
 from . import APP_NAME, __version__
-from .calc import Totals, compute, line_net
-from .codes import COUNTRIES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES, UNITS
+from .calc import TaxBreakdown, Totals, compute, effective_rate, line_net
+from .codes import (
+    COUNTRIES,
+    INVOICE_TYPES,
+    PAYMENT_MEANS,
+    PROFILES,
+    TAX_TYPE_LABEL,
+    UNITS,
+    VAT_ABBREVIATIONS,
+    VAT_CATEGORIES,
+    VAT_SHOWN,
+)
 from .design import fill_placeholders, rgb, tint
 from .logo import LogoError, box_mm, logo_png
 from .model import Invoice
@@ -93,6 +103,11 @@ def fmt_number(value: Decimal) -> str:
         whole, frac = text, ""
     whole = f"{int(whole):,}".replace(",", ".") if whole.lstrip("-").isdigit() else whole
     return f"{whole},{frac}" if frac else whole
+
+
+def fmt_rate(rate: Decimal | None) -> str:
+    """Steuersatz, z. B. ``19 %`` oder ``0 %`` (None wird als 0 behandelt)."""
+    return f"{fmt_number(rate if rate is not None else Decimal(0))} %"
 
 
 def fmt_date(value: date | None) -> str:
@@ -159,7 +174,8 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
         initialFontName=FONT, initialFontSize=9,
     )
     width = PAGE_W - LEFT - RIGHT
-    first_frame = Frame(LEFT, doc.bottomMargin, width, PAGE_H - 103 * mm - doc.bottomMargin,
+    first_frame = Frame(LEFT, doc.bottomMargin, width,
+                        PAGE_H - _content_top(invoice) - doc.bottomMargin,
                         id="first", leftPadding=0, rightPadding=0, topPadding=0)
     later_frame = Frame(LEFT, doc.bottomMargin, width, PAGE_H - 20 * mm - doc.bottomMargin,
                         id="later", leftPadding=0, rightPadding=0, topPadding=0)
@@ -204,9 +220,12 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
     story.append(KeepTogether(_totals_table(invoice, totals, styles, width)))
     story.append(Spacer(1, 6 * mm))
 
+    has_vat = any(b.category in VAT_SHOWN for b in totals.breakdown)
     for b in totals.breakdown:
         if b.exemption_reason:
-            story.append(_p(f"Hinweis: {b.exemption_reason}", styles["bold"]))
+            prefix = (f"Hinweis ({VAT_ABBREVIATIONS.get(b.category, b.category)})" if has_vat
+                      else "Hinweis")
+            story.append(_p(f"{prefix}: {b.exemption_reason}", styles["bold"]))
     if any(b.exemption_reason for b in totals.breakdown):
         story.append(Spacer(1, 3 * mm))
 
@@ -215,6 +234,10 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
     if closing:
         story.append(Spacer(1, 6 * mm))
         story.append(_p(closing, styles["body"]))
+    # Abschluss: USt-Aufstellung nur, wenn im XML Umsatzsteuer ausgewiesen wird (S/Z)
+    if has_vat:
+        story.append(Spacer(1, 5 * mm))
+        story.append(_tax_summary(invoice, totals, styles, width))
     doc.build(story)
     return buf.getvalue()
 
@@ -234,6 +257,45 @@ def _logo_placement(invoice: Invoice) -> tuple[bytes, float, float, float] | Non
     w, h = float(w_mm) * mm, float(h_mm) * mm
     x = LEFT if invoice.logo.position == "left" else PAGE_W - RIGHT - w
     return png, x, w, h
+
+
+def _address_lines(invoice: Invoice) -> list[str]:
+    s, b = invoice.seller, invoice.buyer
+    addr = [b.name, b.contact_name and f"z. Hd. {b.contact_name}", b.address.line1,
+            b.address.line2, f"{b.address.postcode} {b.address.city}".strip()]
+    if b.address.country and b.address.country != s.address.country:
+        addr.append(COUNTRIES.get(b.address.country, b.address.country).upper())
+    return [x for x in addr if x]
+
+
+def _info_rows(invoice: Invoice) -> list[tuple[str, str]]:
+    b = invoice.buyer
+    info = [("Rechnungsnummer", invoice.number),
+            ("Rechnungsdatum", fmt_date(invoice.issue_date))]
+    if invoice.delivery_date:
+        info.append(("Leistungsdatum", fmt_date(invoice.delivery_date)))
+    if invoice.period_start and invoice.period_end:
+        info.append(("Leistungszeitraum",
+                     f"{fmt_date(invoice.period_start)} – {fmt_date(invoice.period_end)}"))
+    if invoice.due_date:
+        info.append(("Fällig am", fmt_date(invoice.due_date)))
+    if invoice.order_reference:
+        info.append(("Ihre Bestellung", invoice.order_reference))
+    if invoice.buyer_reference:
+        label = "Leitweg-ID" if invoice.profile == "XRECHNUNG" else "Ihre Referenz"
+        info.append((label, invoice.buyer_reference))
+    if b.party_id:
+        info.append(("Kundennummer", b.party_id))
+    if b.vat_id:
+        info.append(("Ihre USt-IdNr.", b.vat_id))
+    return info
+
+
+def _content_top(invoice: Invoice) -> float:
+    """Oberkante des Inhalts auf Seite 1: unter Anschriftenfeld und Infoblock (min. 85 mm)."""
+    address_bottom = (45 + 11 + 4.6 * (len(_address_lines(invoice)) - 1) + 3) * mm
+    info_bottom = (45 + 6 + 4.4 * (len(_info_rows(invoice)) - 1) + 3) * mm
+    return max(address_bottom, info_bottom, 85 * mm) + 8 * mm
 
 
 def _draw_letterhead(canvas, invoice: Invoice, styles) -> None:
@@ -283,37 +345,15 @@ def _draw_letterhead(canvas, invoice: Invoice, styles) -> None:
     canvas.setLineWidth(0.3)
     canvas.line(20 * mm, top - 6 * mm, 105 * mm, top - 6 * mm)
 
-    b = invoice.buyer
-    addr = [b.name, b.contact_name and f"z. Hd. {b.contact_name}", b.address.line1,
-            b.address.line2, f"{b.address.postcode} {b.address.city}".strip()]
-    if b.address.country and b.address.country != s.address.country:
-        addr.append(COUNTRIES.get(b.address.country, b.address.country).upper())
     canvas.setFillColor(colors.black)
     y = top - 11 * mm
-    for i, line in enumerate([x for x in addr if x]):
+    for i, line in enumerate(_address_lines(invoice)):
         canvas.setFont(FONT_BOLD if i == 0 else FONT, 10)
         canvas.drawString(20 * mm, y, line[:60])
         y -= 4.6 * mm
 
     # Informationsblock rechts
-    info = [("Rechnungsnummer", invoice.number),
-            ("Rechnungsdatum", fmt_date(invoice.issue_date))]
-    if invoice.delivery_date:
-        info.append(("Leistungsdatum", fmt_date(invoice.delivery_date)))
-    if invoice.period_start and invoice.period_end:
-        info.append(("Leistungszeitraum",
-                     f"{fmt_date(invoice.period_start)} – {fmt_date(invoice.period_end)}"))
-    if invoice.due_date:
-        info.append(("Fällig am", fmt_date(invoice.due_date)))
-    if invoice.order_reference:
-        info.append(("Ihre Bestellung", invoice.order_reference))
-    if invoice.buyer_reference:
-        label = "Leitweg-ID" if invoice.profile == "XRECHNUNG" else "Ihre Referenz"
-        info.append((label, invoice.buyer_reference))
-    if b.party_id:
-        info.append(("Kundennummer", b.party_id))
-    if b.vat_id:
-        info.append(("Ihre USt-IdNr.", b.vat_id))
+    info = _info_rows(invoice)
     x_label, x_value = 120 * mm, PAGE_W - RIGHT
     y = top - 6 * mm
     for label, value in info:
@@ -364,6 +404,7 @@ def _draw_footer(canvas, invoice: Invoice, styles) -> None:
 
 
 def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
+    show_vat = any(i.vat_category in VAT_SHOWN for i in invoice.items)
     head = [_p("Pos", st["head"]), _p("Bezeichnung", st["head"]), _p("Menge", st["head_r"]),
             _p("Einheit", st["head"]), _p("Einzelpreis", st["head_r"]), _p("USt", st["head_r"]),
             _p("Betrag", st["head_r"])]
@@ -374,10 +415,10 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
                                        item.description] if x)
         if extra:
             desc.append(_p(extra, st["cell_desc"]))
-        if item.vat_category in ("S", "Z"):
-            vat = f"{fmt_number(item.vat_rate)} %"
+        if item.vat_category in VAT_SHOWN:
+            vat = fmt_rate(effective_rate(item))
         else:
-            vat = item.vat_category
+            vat = VAT_ABBREVIATIONS.get(item.vat_category, item.vat_category)
         rows.append([
             _p(str(idx), st["cell"]), desc, _p(fmt_number(item.quantity), st["cell_r"]),
             _p(UNITS.get(item.unit, item.unit), st["cell"]),
@@ -385,7 +426,10 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
             _p(vat, st["cell_r"]),
             _p(fmt_money(line_net(item), invoice.currency), st["cell_r"]),
         ])
-    col = [11 * mm, None, 16 * mm, 20 * mm, 24 * mm, 14 * mm, 26 * mm]
+    col = [11 * mm, None, 16 * mm, 22 * mm, 23 * mm, 14 * mm, 25 * mm]
+    if not show_vat:  # keine Umsatzsteuer im XML → keine USt-Spalte
+        rows = [row[:5] + row[6:] for row in rows]
+        col = col[:5] + col[6:]
     fixed = sum(c for c in col if c)
     col[1] = width - fixed
     table = Table(rows, colWidths=col, repeatRows=1)
@@ -401,15 +445,64 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
     return table
 
 
+def _tax_label(b: TaxBreakdown) -> str:
+    """Bezeichnung einer USt-Zeile (nur Kategorien S/Z), z. B. ``USt 19 %``."""
+    return f"USt {fmt_rate(b.rate)}"
+
+
+def _tax_summary(invoice: Invoice, totals: Totals, st, width: float) -> KeepTogether:
+    """Abschlussblock „Steuerart: Umsatzsteuer (USt)“ mit Aufstellung je Kategorie/Satz."""
+    cur = invoice.currency
+    head_style = ParagraphStyle("taxhead", parent=st["head"], fontSize=7.5, leading=9)
+    head_r = ParagraphStyle("taxhead_r", parent=head_style, alignment=TA_RIGHT)
+    cell = ParagraphStyle("taxcell", parent=st["cell"], fontSize=7.8, leading=9.5)
+    cell_r = ParagraphStyle("taxcell_r", parent=cell, alignment=TA_RIGHT)
+    rows = [[_p("Steuerart", head_style), _p("Kategorie", head_style),
+             _p("Steuersatz", head_r), _p("Nettobetrag", head_r), _p("Steuerbetrag", head_r),
+             _p("Bruttobetrag", head_r)]]
+    for b in totals.breakdown:
+        meta = VAT_CATEGORIES.get(b.category, {})
+        shown = b.category in VAT_SHOWN
+        rows.append([
+            _p("USt" if shown else "–", cell),
+            _p(f"{b.category} – {meta.get('short', '')}", cell),
+            _p(fmt_rate(b.rate) if shown else "–", cell_r),
+            _p(fmt_money(b.basis, cur), cell_r),
+            _p(fmt_money(b.tax, cur) if shown else "–", cell_r),
+            _p(fmt_money(b.basis + b.tax, cur), cell_r),
+        ])
+    bold_r = ParagraphStyle("taxsum_r", parent=cell_r, fontName=FONT_BOLD)
+    rows.append([_p("Summe", ParagraphStyle("taxsum", parent=cell, fontName=FONT_BOLD)), "", "",
+                 _p(fmt_money(totals.tax_basis_total, cur), bold_r),
+                 _p(fmt_money(totals.tax_total, cur), bold_r),
+                 _p(fmt_money(totals.grand_total, cur), bold_r)])
+    col = [22 * mm, None, 23 * mm, 26 * mm, 26 * mm, 26 * mm]
+    col[1] = width - sum(c for c in col if c)
+    table = Table(rows, colWidths=col)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), st["accent_color"]),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, st["light_color"]]),
+        ("LINEABOVE", (0, -1), (-1, -1), 0.6, st["accent_color"]),
+        ("BOX", (0, 0), (-1, -1), 0.4, st["accent_color"]),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+        ("FONTNAME", (0, 0), (-1, -1), FONT),
+    ]))
+    title = ParagraphStyle("taxtitle", parent=st["bold"], fontSize=9, leading=11,
+                           textColor=st["accent_color"])
+    return KeepTogether([_p(f"Steuerart: {TAX_TYPE_LABEL}", title), Spacer(1, 1 * mm), table])
+
+
 def _totals_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
     cur = invoice.currency
-    rows = [["Summe netto", fmt_money(totals.line_total, cur)]]
-    for b in totals.breakdown:
-        if b.rate is not None and b.category in ("S", "Z"):
-            label = f"USt {fmt_number(b.rate)} % auf {fmt_money(b.basis, cur)}"
-        else:
-            label = f"USt Kategorie {b.category} auf {fmt_money(b.basis, cur)}"
-        rows.append([label, fmt_money(b.tax, cur)])
+    vat_groups = [b for b in totals.breakdown if b.category in VAT_SHOWN]
+    rows = []
+    if vat_groups:  # Umsatzsteuer nur ausweisen, wenn das XML sie ausweist (S/Z)
+        rows.append(["Summe netto", fmt_money(totals.line_total, cur)])
+        for b in vat_groups:
+            rows.append([f"{_tax_label(b)} auf {fmt_money(b.basis, cur)}",
+                         fmt_money(b.tax, cur)])
     rows.append(["Gesamtbetrag", fmt_money(totals.grand_total, cur)])
     if totals.prepaid:
         rows.append(["Bereits gezahlt", fmt_money(-totals.prepaid, cur)])

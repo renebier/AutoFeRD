@@ -35,27 +35,40 @@ INVOICE_TYPES: dict[str, str] = {
 }
 
 # --- USt-Kategorien (UNTDID 5305) ---------------------------------------------
+# Steuerart ist immer Umsatzsteuer (UNTDID 5153 „VAT“, BT-118).
+TAX_TYPE_CODE = "VAT"
+TAX_TYPE_LABEL = "Umsatzsteuer (USt)"
 # rate_fixed: Steuersatz ist fest 0 (bzw. None = kein Satz zulässig)
 # vatex: Befreiungscode (BT-121), default_reason: Befreiungsgrund (BT-120)
 VAT_CATEGORIES: dict[str, dict] = {
-    "S": {"label": "S – Normal-/ermäßigter Satz", "rate_fixed": None, "needs_reason": False,
-          "vatex": None, "default_reason": ""},
-    "Z": {"label": "Z – Nullsatz", "rate_fixed": Decimal("0"), "needs_reason": False,
-          "vatex": None, "default_reason": ""},
-    "E": {"label": "E – Steuerbefreit (z. B. Kleinunternehmer)", "rate_fixed": Decimal("0"),
-          "needs_reason": True, "vatex": None,
+    "S": {"short": "steuerpflichtig", "label": "S – Normal-/ermäßigter Satz",
+          "rate_fixed": None, "needs_reason": False, "vatex": None, "default_reason": ""},
+    "Z": {"short": "Nullsatz", "label": "Z – Nullsatz",
+          "rate_fixed": Decimal("0"), "needs_reason": False, "vatex": None,
+          "default_reason": ""},
+    "E": {"short": "steuerbefreit", "label": "E – Steuerbefreit (z. B. Kleinunternehmer)",
+          "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": None,
           "default_reason": "Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG"},
-    "AE": {"label": "AE – Reverse Charge (Steuerschuld Empfänger)", "rate_fixed": Decimal("0"),
-           "needs_reason": True, "vatex": "VATEX-EU-AE",
+    "AE": {"short": "Reverse Charge", "label": "AE – Reverse Charge (Steuerschuld Empfänger)",
+           "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": "VATEX-EU-AE",
            "default_reason": "Steuerschuldnerschaft des Leistungsempfängers"},
-    "K": {"label": "K – Innergemeinschaftliche Lieferung", "rate_fixed": Decimal("0"),
-          "needs_reason": True, "vatex": "VATEX-EU-IC",
+    "K": {"short": "innergemeinschaftliche Lieferung",
+          "label": "K – Innergemeinschaftliche Lieferung",
+          "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": "VATEX-EU-IC",
           "default_reason": "Steuerfreie innergemeinschaftliche Lieferung"},
-    "G": {"label": "G – Ausfuhr (Drittland)", "rate_fixed": Decimal("0"), "needs_reason": True,
-          "vatex": "VATEX-EU-G", "default_reason": "Steuerfreie Ausfuhrlieferung"},
-    "O": {"label": "O – Nicht steuerbar", "rate_fixed": None, "needs_reason": True,
-          "vatex": "VATEX-EU-O", "default_reason": "Nicht im Inland steuerbare Leistung"},
+    "G": {"short": "Ausfuhrlieferung", "label": "G – Ausfuhr (Drittland)",
+          "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": "VATEX-EU-G",
+          "default_reason": "Steuerfreie Ausfuhrlieferung"},
+    "O": {"short": "nicht steuerbar", "label": "O – Nicht steuerbar",
+          "rate_fixed": None, "needs_reason": True, "vatex": "VATEX-EU-O",
+          "default_reason": "Nicht im Inland steuerbare Leistung"},
 }
+
+# Kategorien mit Steuerausweis (Steuersatz und -betrag) im Sichtteil. Alle anderen
+# Kategorien erhalten statt eines USt-Ausweises nur ihren Pflichthinweis (BT-120).
+VAT_SHOWN = frozenset({"S", "Z"})
+# Kurzzeichen für die Positionstabelle bei gemischten Rechnungen
+VAT_ABBREVIATIONS = {"E": "frei", "AE": "RC", "K": "igL", "G": "Ausf.", "O": "n. st."}
 
 # Gängige Steuersätze als Vorschlag
 COMMON_VAT_RATES = {

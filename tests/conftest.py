@@ -115,8 +115,10 @@ def delete_top_level_widgets() -> None:
 @pytest.fixture(scope="session")
 def qapp():
     qtwidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+    from autoferd.gui.style import apply_style
+
     app = qtwidgets.QApplication.instance() or qtwidgets.QApplication(["autoferd-tests"])
-    app.setStyle("Fusion")
+    apply_style(app)  # Tests laufen mit dem echten Erscheinungsbild
     yield app
     delete_top_level_widgets()
     app.shutdown()  # QApplication kontrolliert vor dem Interpreter-Ende zerstören

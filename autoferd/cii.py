@@ -129,8 +129,11 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
 
     # --- Lieferung (BT-72, BT-80) ---------------------------------------------
     dlv = _sub(tx, "ram:ApplicableHeaderTradeDelivery")
-    if any(i.vat_category == "K" for i in invoice.items):
-        # BR-IC-12: Lieferland erforderlich → Lieferanschrift = Empfängeranschrift
+    # Lieferanschrift (BG-13/BG-15) = Empfängeranschrift, wenn
+    #  * innergemeinschaftliche Lieferung (BR-IC-12: Lieferland erforderlich) oder
+    #  * kein Lieferdatum (z. B. Leistungszeitraum) – sonst bliebe das Pflichtelement leer
+    #    (Warnung PEPPOL-EN16931-R008 „Document MUST not contain empty elements“).
+    if any(i.vat_category == "K" for i in invoice.items) or not invoice.delivery_date:
         ship = _sub(dlv, "ram:ShipToTradeParty")
         _sub(ship, "ram:Name", invoice.buyer.name.strip())
         _address(ship, invoice.buyer)

@@ -58,7 +58,10 @@ Unten werden Netto, USt und Brutto live angezeigt. Das Menü enthält Neu, Öffn
 - [x] Prüfung: Pflichtfelder (DE und AT, z. B. UID des Empfängers über 10.000 €), XSD, EN-16931-Schematron
 - [x] GUI mit allen Registerkarten, JSON speichern und laden, Absender-Vorlage
 - [x] CLI: `autoferd build rechnung.json -o rechnung.pdf`, `autoferd validate datei.pdf`
-- [x] Test-Suite (rund 480 Tests: unit, gui, integration; etwa 94 % Abdeckung)
+- [x] Test-Suite (rund 650 Tests: unit, gui, integration; etwa 94 % Abdeckung)
+- [x] Prüfkatalog mit 24 Varianten: intern (XSD, Schematron, Konsistenz PDF↔XML) und extern (Mustang/veraPDF, 0 Fehler/0 Warnungen)
+- [x] Steuerausweis im Sichtteil exakt nach USt-Kategorie des XML (USt nur bei S/Z)
+- [x] Überarbeitete Oberfläche (Kopfbanner, Karten, Symbole, App-Icon)
 - [x] Gegenprüfung mit dem externen Validator **Mustang 2.26.0**: PDF/A-3b über veraPDF konform, XML und Schematron (inkl. XRechnung/BR-DE) gültig
 - [x] GitHub Actions: CI (Lint, Tests auf Linux/Windows/macOS, Mustang) und EXE-Build (PyInstaller, getestete Artefakte, Release bei Tags)
 

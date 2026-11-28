@@ -12,11 +12,12 @@ def run(argv: list[str] | None = None) -> int:
 
     from .. import APP_NAME
     from .main_window import MainWindow
+    from .style import apply_style
 
     app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(APP_NAME)
-    app.setStyle("Fusion")
+    apply_style(app)
     window = MainWindow()
     window.show()
     return app.exec()

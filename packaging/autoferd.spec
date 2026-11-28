@@ -20,6 +20,12 @@ from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # noqa: F821 (von PyInstaller gesetzt)
 
+# --- Programmsymbol (wird mit Pillow aus autoferd/branding.py erzeugt) -----------
+sys.path.insert(0, ROOT)
+from autoferd.branding import write_ico  # noqa: E402
+
+ICON = str(write_ico(os.path.join(ROOT, "build", "autoferd.ico")))
+
 # --- Datendateien --------------------------------------------------------------
 # XSD/Schematron von Factur-X 1.09 (ZUGFeRD 2.5) und die eingebetteten Schriften
 datas = collect_data_files("facturx") + collect_data_files("reportlab", subdir="fonts")
@@ -67,12 +73,12 @@ cli = Analysis(  # noqa: F821
 gui_exe = EXE(  # noqa: F821
     PYZ(gui.pure),  # noqa: F821
     gui.scripts, gui.binaries, gui.datas, [],
-    name="AutoFERD", console=False, debug=False, strip=False, upx=False,
+    name="AutoFERD", console=False, debug=False, strip=False, upx=False, icon=ICON,
     runtime_tmpdir=None, disable_windowed_traceback=False,
 )
 cli_exe = EXE(  # noqa: F821
     PYZ(cli.pure),  # noqa: F821
     cli.scripts, cli.binaries, cli.datas, [],
-    name="autoferd-cli", console=True, debug=False, strip=False, upx=False,
+    name="autoferd-cli", console=True, debug=False, strip=False, upx=False, icon=ICON,
     runtime_tmpdir=None,
 )
