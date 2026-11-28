@@ -45,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("-o", "--output", type=Path)
     p_build.add_argument("--xml", type=Path, help="XML zusätzlich separat speichern")
     p_build.add_argument("--no-schematron", action="store_true")
+    p_build.add_argument("--logo", type=Path, help="Logo-Datei (PNG, JPEG, …) für den Briefkopf")
+    p_build.add_argument("--logo-position", choices=["left", "right"],
+                         help="Position des Logos (Standard: aus JSON bzw. rechts)")
+    p_build.add_argument("--logo-breite", type=int, metavar="MM",
+                         help="Breite des Logos in mm (15–80)")
 
     p_val = sub.add_parser("validate", help="JSON-Rechnung oder ZUGFeRD-PDF prüfen")
     p_val.add_argument("input", type=Path)
@@ -98,6 +103,24 @@ def cli(argv: list[str]) -> int:
             print("build erwartet eine JSON-Rechnung.", file=sys.stderr)
             return 2
         out = args.output or args.input.with_suffix(".pdf")
+        if args.logo:
+            from .logo import LogoError, logo_from_file
+
+            try:
+                new_logo = logo_from_file(args.logo)
+            except LogoError as exc:
+                print(f"Logo: {exc}", file=sys.stderr)
+                return 2
+            new_logo.position, new_logo.width_mm = inv.logo.position, inv.logo.width_mm
+            inv.logo = new_logo
+        if args.logo_position:
+            inv.logo.position = args.logo_position
+        if args.logo_breite:
+            from decimal import Decimal
+
+            from .logo import clamp_width
+
+            inv.logo.width_mm = clamp_width(Decimal(args.logo_breite))
         try:
             result = build_to_file(inv, out, schematron=not args.no_schematron)
         except InvoiceInvalidError as exc:

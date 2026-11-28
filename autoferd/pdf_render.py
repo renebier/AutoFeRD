@@ -18,6 +18,7 @@ from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
@@ -34,6 +35,7 @@ from reportlab.platypus import (
 from . import APP_NAME, __version__
 from .calc import Totals, compute, line_net
 from .codes import COUNTRIES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES, UNITS
+from .logo import LogoError, box_mm, logo_png
 from .model import Invoice
 
 FONT = "AutoFERD-Sans"
@@ -205,21 +207,58 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
     return buf.getvalue()
 
 
+LOGO_TOP = 12 * mm
+
+
+def _logo_placement(invoice: Invoice) -> tuple[bytes, float, float, float] | None:
+    """(PNG, x, Breite, Höhe) in Punkten oder None, wenn kein/ungültiges Logo."""
+    if not invoice.logo.present:
+        return None
+    try:
+        png = logo_png(invoice.logo)
+        w_mm, h_mm = box_mm(invoice.logo, png)
+    except LogoError:
+        return None  # ungültiges Logo wird weggelassen (Prüfung meldet eine Warnung)
+    w, h = float(w_mm) * mm, float(h_mm) * mm
+    x = LEFT if invoice.logo.position == "left" else PAGE_W - RIGHT - w
+    return png, x, w, h
+
+
 def _draw_letterhead(canvas, invoice: Invoice, styles) -> None:
     s = invoice.seller
-    # Firmenname rechts oben
+    right_edge = PAGE_W - RIGHT
+    name_size, name_y, line_y, line_step = 16, PAGE_H - 22 * mm, PAGE_H - 27 * mm, 3.8 * mm
+    name_max_width = PAGE_W - LEFT - RIGHT
+
+    logo = _logo_placement(invoice)
+    if logo is not None:
+        png, x, w, h = logo
+        canvas.drawImage(ImageReader(io.BytesIO(png)), x, PAGE_H - LOGO_TOP - h,
+                         width=w, height=h)
+        if invoice.logo.position == "left":
+            name_max_width = right_edge - (x + w + 6 * mm)
+        else:
+            # Absenderblock rückt unter das Logo
+            name_size = 11
+            name_y = PAGE_H - LOGO_TOP - h - 5 * mm
+            line_y = name_y - 4.2 * mm
+            line_step = 3.5 * mm
+
+    # Firmenname rechts oben (bei Bedarf verkleinert, damit er das Logo nicht überdeckt)
+    while name_size > 9 and pdfmetrics.stringWidth(s.name, FONT_BOLD, name_size) > name_max_width:
+        name_size -= 0.5
     canvas.setFillColor(ACCENT)
-    canvas.setFont(FONT_BOLD, 16)
-    canvas.drawRightString(PAGE_W - RIGHT, PAGE_H - 22 * mm, s.name)
+    canvas.setFont(FONT_BOLD, name_size)
+    canvas.drawRightString(right_edge, name_y, s.name)
     canvas.setFillColor(GREY)
     canvas.setFont(FONT, 8.5)
     lines = [s.address.line1, s.address.line2,
              f"{s.address.postcode} {s.address.city}".strip(),
              COUNTRIES.get(s.address.country, s.address.country)]
-    y = PAGE_H - 27 * mm
+    y = line_y
     for line in [x for x in lines if x]:
-        canvas.drawRightString(PAGE_W - RIGHT, y, line)
-        y -= 3.8 * mm
+        canvas.drawRightString(right_edge, y, line)
+        y -= line_step
 
     # Anschriftenfeld (DIN 5008 Form B: 45 mm von oben, 20 mm links)
     top = PAGE_H - 45 * mm

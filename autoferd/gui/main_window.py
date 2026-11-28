@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -38,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
-from ..builder import InvoiceInvalidError, build_to_file
+from ..builder import InvoiceInvalidError, build, build_to_file
 from ..calc import compute
 from ..cii import build_xml
 from ..codes import COMMON_VAT_RATES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES
@@ -49,6 +50,7 @@ from ..validate import ERROR, Finding, ValidationReport, validate_invoice, valid
 from .items import ItemsWidget
 from .widgets import (
     BankForm,
+    LogoForm,
     OptionalDate,
     PartyForm,
     from_qdate,
@@ -113,11 +115,14 @@ class MainWindow(QMainWindow):
             self._on_seller_country)
         self.bank_form = BankForm()
         self.bank_form.changed.connect(self._on_changed)
+        self.logo_form = LogoForm()
+        self.logo_form.changed.connect(self._on_changed)
         right = QVBoxLayout()
         right.addWidget(self.bank_form)
+        right.addWidget(self.logo_form)
         tpl = QGroupBox("Vorlage")
         tl = QVBoxLayout(tpl)
-        tl.addWidget(QLabel("Absender- und Bankdaten für neue Rechnungen merken."))
+        tl.addWidget(QLabel("Absender-, Bank- und Logodaten für neue Rechnungen merken."))
         b1 = QPushButton("Als Vorlage speichern")
         b1.clicked.connect(self.save_template)
         b2 = QPushButton("Vorlage laden")
@@ -133,6 +138,7 @@ class MainWindow(QMainWindow):
             self._field_map[f"seller.{key}"] = (TAB_SELLER, w)
         for key, w in self.bank_form.fields.items():
             self._field_map[f"bank.{key}"] = (TAB_SELLER, w)
+        self._field_map["logo"] = (TAB_SELLER, self.logo_form.choose_button)
 
     def _build_buyer_tab(self) -> None:
         page = QWidget()
@@ -294,7 +300,8 @@ class MainWindow(QMainWindow):
         hint.setStyleSheet("color: gray")
         lay.addWidget(hint)
         row = QHBoxLayout()
-        for text, slot in (("Prüfen", self.run_check), ("XML anzeigen…", self.show_xml),
+        for text, slot in (("Prüfen", self.run_check), ("PDF-Vorschau", self.preview_pdf),
+                           ("XML anzeigen…", self.show_xml),
                            ("XML exportieren…", self.export_xml),
                            ("Vorhandene ZUGFeRD-PDF prüfen…", self.check_existing_pdf)):
             b = QPushButton(text)
@@ -336,6 +343,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         tb.addSeparator()
         act(m, "Prüfen", self.run_check, "F5", True)
+        act(m, "PDF-Vorschau", self.preview_pdf, "Ctrl+P", True)
         act(m, "ZUGFeRD-PDF erstellen…", self.create_pdf, "Ctrl+E", True)
         act(m, "XML exportieren…", self.export_xml)
         act(m, "Vorhandene ZUGFeRD-PDF prüfen…", self.check_existing_pdf)
@@ -383,6 +391,7 @@ class MainWindow(QMainWindow):
             seller=self.seller_form.value(),
             buyer=self.buyer_form.value(),
             bank=self.bank_form.value(),
+            logo=self.logo_form.value(),
             items=self.items.items(strict=strict),
         )
 
@@ -418,6 +427,7 @@ class MainWindow(QMainWindow):
             self.seller_form.set_value(inv.seller)
             self.buyer_form.set_value(inv.buyer)
             self.bank_form.set_value(inv.bank)
+            self.logo_form.set_value(inv.logo)
             self._on_seller_country()
             self.items.set_items(inv.items)
             self.items.set_reasons(inv.exemption_reasons)
@@ -498,6 +508,7 @@ class MainWindow(QMainWindow):
         if template:
             inv.seller = template["seller"]
             inv.bank = template["bank"]
+            inv.logo = template["logo"]
             inv.payment_terms = template.get("payment_terms") or inv.payment_terms
             inv.payment_means = template.get("payment_means") or inv.payment_means
         last = self.settings.value("last_number", "", str)
@@ -575,8 +586,9 @@ class MainWindow(QMainWindow):
             return None
         try:
             data = json.loads(raw)
-            tmp = Invoice.from_dict({"seller": data["seller"], "bank": data["bank"]})
-            return {"seller": tmp.seller, "bank": tmp.bank,
+            tmp = Invoice.from_dict({"seller": data["seller"], "bank": data["bank"],
+                                     "logo": data.get("logo") or {}})
+            return {"seller": tmp.seller, "bank": tmp.bank, "logo": tmp.logo,
                     "payment_terms": data.get("payment_terms", ""),
                     "payment_means": data.get("payment_means", "")}
         except Exception:  # noqa: BLE001
@@ -584,8 +596,8 @@ class MainWindow(QMainWindow):
 
     def save_template(self) -> None:
         inv = self.collect(strict=False)
-        data = Invoice(seller=inv.seller, bank=inv.bank).to_dict()
-        payload = {"seller": data["seller"], "bank": data["bank"],
+        data = Invoice(seller=inv.seller, bank=inv.bank, logo=inv.logo).to_dict()
+        payload = {"seller": data["seller"], "bank": data["bank"], "logo": data["logo"],
                    "payment_terms": inv.payment_terms, "payment_means": inv.payment_means}
         self.settings.setValue("template", json.dumps(payload, ensure_ascii=False))
         self.statusBar().showMessage("Absenderdaten als Vorlage gespeichert.", 4000)
@@ -597,6 +609,7 @@ class MainWindow(QMainWindow):
             return
         self.seller_form.set_value(tpl["seller"])
         self.bank_form.set_value(tpl["bank"])
+        self.logo_form.set_value(tpl["logo"])
         self._on_seller_country()
 
     # =========================================================== Prüfung & Export
@@ -656,6 +669,30 @@ class MainWindow(QMainWindow):
         tab, widget = target
         self.tabs.setCurrentIndex(tab)
         widget.setFocus()
+
+    def preview_path(self) -> Path:
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", self.number.text().strip() or "rechnung")
+        return Path(tempfile.gettempdir()) / f"AutoFERD-Vorschau-{safe}.pdf"
+
+    def preview_pdf(self, open_file: bool = True) -> Path | None:
+        """Sichtteil ohne Pflichtprüfung erzeugen und öffnen (z. B. für Logo-Platzierung)."""
+        inv = self._collect_or_warn()
+        if inv is None:
+            return None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = build(inv, strict=False, schematron=False)
+            path = self.preview_path()
+            path.write_bytes(result.pdf)
+        except Exception as exc:  # noqa: BLE001
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, APP_NAME, f"Vorschau konnte nicht erstellt werden:\n{exc}")
+            return None
+        QApplication.restoreOverrideCursor()
+        self.statusBar().showMessage(f"Vorschau (nicht zum Versand geprüft): {path}", 6000)
+        if open_file:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        return path
 
     def create_pdf(self) -> None:
         report = self.run_check()

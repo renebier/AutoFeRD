@@ -126,3 +126,41 @@ class TestCli:
         parser = build_parser()
         args = parser.parse_args(["build", "a.json", "-o", "b.pdf", "--no-schematron"])
         assert args.cmd == "build" and args.no_schematron and str(args.output) == "b.pdf"
+
+
+class TestCliLogo:
+    def test_build_with_logo_options(self, tmp_path):
+        import pikepdf
+
+        from tests import logo_images
+
+        js, pdf, png = tmp_path / "r.json", tmp_path / "r.pdf", tmp_path / "logo.png"
+        png.write_bytes(logo_images.rgba_png())
+        assert cli(["sample", "3", "-o", str(js)]) == 0  # Beispiel ohne Logo
+        assert cli(["build", str(js), "-o", str(pdf), "--logo", str(png),
+                    "--logo-position", "left", "--logo-breite", "30"]) == 0
+        with pikepdf.open(pdf) as doc:
+            assert len(doc.pages[0].Resources.XObject) == 1
+
+    def test_logo_options_change_existing_logo(self, tmp_path, monkeypatch):
+        import autoferd.builder
+
+        seen = {}
+        real = autoferd.builder.build
+
+        def spy(inv, **kw):
+            seen["logo"] = inv.logo
+            return real(inv, **kw)
+
+        monkeypatch.setattr(autoferd.builder, "build", spy)
+        js = tmp_path / "r.json"
+        assert cli(["sample", "0", "-o", str(js)]) == 0
+        assert cli(["build", str(js), "--logo-position", "left", "--logo-breite", "200"]) == 0
+        assert seen["logo"].position == "left" and str(seen["logo"].width_mm) == "80"
+
+    def test_invalid_logo_file(self, tmp_path, capsys):
+        js, bad = tmp_path / "r.json", tmp_path / "logo.png"
+        bad.write_text("kein bild")
+        assert cli(["sample", "0", "-o", str(js)]) == 0
+        assert cli(["build", str(js), "--logo", str(bad)]) == 2
+        assert "Logo:" in capsys.readouterr().err

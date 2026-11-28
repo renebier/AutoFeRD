@@ -36,6 +36,10 @@ Mit AutoFERD trägt man Rechnungsdaten in ein Formular ein. Das Programm erzeugt
 
   Ein Doppelklick auf eine Meldung springt zum betroffenen Feld.
 - **Vorhandene ZUGFeRD-PDFs prüfen:** eingebettetes XML, XMP, XSD und Schematron.
+- **Eigenes Firmenlogo** im Briefkopf (oben links oder rechts, Breite einstellbar).
+  - Unterstützt werden PNG, JPEG, GIF, BMP, WebP und TIFF.
+  - Transparenz, CMYK und 16-Bit-Bilder werden automatisch PDF/A-tauglich umgewandelt (mit veraPDF geprüft).
+  - Das Logo wird in der Rechnungsdatei und in der Absender-Vorlage gespeichert. Die **PDF-Vorschau** zeigt die Platzierung sofort.
 - Rechnungen als **JSON** speichern und laden, **Absenderdaten als Vorlage** speichern, automatische Vorschläge für Rechnungsnummern, **Beispielrechnungen** (DE, AT, Reverse Charge, Kleinunternehmer, XRechnung).
 - **Kommandozeile** für Automatisierung (`build`, `validate`, `sample`).
 
@@ -75,7 +79,7 @@ autoferd            # oder: python -m autoferd
 
 **Ablauf in der Oberfläche:**
 
-1. **Rechnungssteller:** Eigene Firmen- und Bankdaten eintragen, einmalig *„Als Vorlage speichern“*.
+1. **Rechnungssteller:** Eigene Firmen- und Bankdaten eintragen, bei Bedarf *„Logo wählen…“*, Position und Breite festlegen. Danach einmalig *„Als Vorlage speichern“*. Das Logo ist dann bei jeder neuen Rechnung dabei.
 2. **Empfänger:** Kundendaten. Für Behörden die *Leitweg-ID* eintragen.
 3. **Rechnung:** Nummer, Datum, Leistungsdatum oder -zeitraum, Fälligkeit, Zahlungsbedingungen, Profil.
 4. **Positionen:** Bezeichnung, Menge, Einheit, Einzelpreis, USt-Kategorie und Satz. Die Summen erscheinen live.
@@ -93,6 +97,7 @@ Zum Ausprobieren: **Datei → Beispielrechnung laden**.
 autoferd sample                          # Beispiele auflisten
 autoferd sample 0 -o rechnung.json       # Beispiel als JSON speichern
 autoferd build rechnung.json -o rechnung.pdf [--xml rechnung.xml]
+autoferd build rechnung.json --logo firmenlogo.png --logo-position left --logo-breite 40
 autoferd validate rechnung.pdf           # ZUGFeRD-PDF prüfen (oder eine .json)
 ```
 
@@ -131,6 +136,7 @@ Mustang gibt es auf Maven Central unter `org.mustangproject:Mustang-CLI`.
 ## Grenzen der Version 0.1
 
 - Nur die Währung **EUR**. Keine Nachlässe oder Zuschläge auf Beleg- bzw. Positionsebene.
+- Logos nur als Rastergrafik. SVG und PDF bitte vorher als PNG exportieren. Das Logo erscheint nur im Briefkopf der ersten Seite.
 - Profile EN 16931 und XRECHNUNG, noch **nicht EXTENDED**.
 - Für den **österreichischen Bund** (e-rechnung.gv.at) ist ebInterface oder Peppol-UBL nötig. Dieser Export ist in Planung, siehe [Roadmap](docs/PLAN.md).
 - Keine Steuer- oder Rechtsberatung. Die Verantwortung für den Rechnungsinhalt liegt beim Rechnungssteller.
@@ -145,6 +151,7 @@ autoferd/
 ├── calc.py         Summenberechnung nach EN 16931
 ├── cii.py          XML-Erzeugung (CII D16B)
 ├── pdf_render.py   Sichtteil (ReportLab)
+├── logo.py         Logo-Import und PDF/A-Normalisierung (Pillow)
 ├── pdfa.py         PDF/A-3 + Einbettung (pikepdf)
 ├── validate.py     Pflichtangaben, XSD, Schematron, PDF-Prüfung
 ├── builder.py      Gesamtablauf
@@ -171,7 +178,7 @@ ruff check .                   # Lint
 MUSTANG_JAR=/pfad/Mustang-CLI-2.26.0.jar pytest -m mustang   # externe Prüfung (Java nötig)
 ```
 
-Die Suite umfasst rund 340 Tests bei etwa 94 % Zweigabdeckung. Dazu gehören tabellengesteuerte Tests für jede Prüfregel, Strukturtests des XML per XPath, viele XSD-Varianten optionaler Felder, PDF/A-Metadaten, Textinhalt des Sichtteils und GUI-Bedienabläufe.
+Die Suite umfasst rund 400 Tests bei etwa 94 % Zweigabdeckung. Dazu gehören tabellengesteuerte Tests für jede Prüfregel, Logo-Tests für alle Bildformate und Farbmodelle, Strukturtests des XML per XPath, viele XSD-Varianten optionaler Felder, PDF/A-Metadaten, Textinhalt des Sichtteils und GUI-Bedienabläufe.
 
 ### GitHub Actions
 

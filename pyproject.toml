@@ -20,6 +20,7 @@ dependencies = [
     "pikepdf>=8.0",
     "lxml>=5.0",
     "factur-x>=7.10",
+    "Pillow>=10.0",
 ]
 
 [project.optional-dependencies]

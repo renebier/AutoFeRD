@@ -53,3 +53,20 @@ def test_invalid_xrechnung_rejected(mustang_jar, tmp_path):
     assert report.find("summary").get("status") == "invalid"
     assert code != 0
     assert any("BR-DE-15" in (e.text or "") for e in report.iter("error"))
+
+
+@pytest.mark.parametrize("factory", ["rgba_png", "cmyk_jpeg", "gray16_png",
+                                     "palette_gif_animated"])
+def test_logo_variants_pdfa_valid(mustang_jar, tmp_path, factory):
+    """Logos in problematischen Farbmodellen dürfen die PDF/A-Konformität nicht brechen."""
+    from autoferd.logo import logo_from_bytes
+    from autoferd.samples import sample_de
+    from tests import logo_images
+
+    inv = sample_de()
+    inv.logo = logo_from_bytes(getattr(logo_images, factory)(), position="left")
+    pdf = tmp_path / f"logo-{factory}.pdf"
+    build_to_file(inv, pdf)
+    code, report = run_mustang(mustang_jar, pdf)
+    assert report.find("pdf/summary").get("status") == "valid", [e.text for e in report.iter("error")]
+    assert code == 0

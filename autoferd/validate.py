@@ -21,6 +21,8 @@ from .codes import (
     UNITS,
     VAT_CATEGORIES,
 )
+from .logo import POSITIONS as LOGO_POSITIONS
+from .logo import LogoError, logo_png
 from .model import Invoice, Party
 
 ERROR = "Fehler"
@@ -224,6 +226,17 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
         if totals.grand_total > Decimal("10000") and _blank(b.vat_id):
             err("AT-11-j", "Österreich: Bei Rechnungen über 10.000 € (brutto) ist die UID des "
                 "Empfängers anzugeben (§ 11 Abs. 1 Z 3 lit. j UStG 1994).", "buyer.vat_id")
+
+    # Logo (nur Sichtteil)
+    if inv.logo.present:
+        try:
+            logo_png(inv.logo)
+        except LogoError as exc:
+            warn("AF-50", f"Logo kann nicht verwendet werden und wird weggelassen: {exc}",
+                 "logo")
+        if inv.logo.position not in LOGO_POSITIONS:
+            warn("AF-51", f"Unbekannte Logo-Position „{inv.logo.position}“ – das Logo wird "
+                 "rechts platziert.", "logo")
 
     # XRechnung (BR-DE-Regeln der KoSIT)
     if xr:

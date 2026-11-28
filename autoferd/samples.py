@@ -2,10 +2,41 @@
 
 from __future__ import annotations
 
+import io
+import os
 from datetime import date, timedelta
 from decimal import Decimal as D
+from functools import lru_cache
 
-from .model import Address, BankAccount, Invoice, LineItem, Party
+from .model import Address, BankAccount, Invoice, LineItem, Logo, Party
+
+
+@lru_cache(maxsize=8)
+def demo_logo_png(initials: str, name: str, color: tuple[int, int, int]) -> bytes:
+    """Erzeugt ein fiktives Demo-Logo (Signet mit Initialen + Firmenname) als PNG."""
+    import reportlab
+    from PIL import Image, ImageDraw, ImageFont
+
+    font_dir = os.path.join(os.path.dirname(reportlab.__file__), "fonts")
+    bold = ImageFont.truetype(os.path.join(font_dir, "VeraBd.ttf"), 150)
+    text_font = ImageFont.truetype(os.path.join(font_dir, "VeraBd.ttf"), 96)
+    text_w = int(text_font.getlength(name))
+    width, height = 300 + 40 + text_w + 20, 300
+    img = Image.new("RGBA", (width, height), (255, 255, 255, 0))  # transparenter Hintergrund
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle((0, 0, 299, 299), radius=60, fill=(*color, 255))
+    draw.text((150, 150), initials, font=bold, fill=(255, 255, 255, 255), anchor="mm")
+    draw.text((340, 150), name, font=text_font, fill=(*color, 255), anchor="lm")
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
+def demo_logo(initials: str, name: str, color: tuple[int, int, int], **kwargs) -> Logo:
+    from .logo import logo_from_bytes
+
+    return logo_from_bytes(demo_logo_png(initials, name, color),
+                           filename=f"{name.lower().replace(' ', '-')}-logo.png", **kwargs)
 
 
 def _seller_de() -> Party:
@@ -47,6 +78,8 @@ def sample_de(today: date | None = None) -> Invoice:
             email="einkauf@beispiel-handel.example",
         ),
         bank=_bank_de(),
+        logo=demo_logo("MS", "Muster Software", (33, 77, 135), position="right",
+                       width_mm=D("55")),
         items=[
             LineItem("Softwarelizenz AutoFERD Pro", "Jahreslizenz, 5 Arbeitsplätze",
                      D("5"), "C62", D("199.00"), "S", D("19"), "LIC-PRO"),
@@ -83,6 +116,8 @@ def sample_at(today: date | None = None) -> Invoice:
         ),
         bank=BankAccount(iban="AT611904300234573201", bic="BKAUATWW",
                          account_name="Alpen Consulting GmbH"),
+        logo=demo_logo("AC", "Alpen Consulting", (180, 30, 45), position="left",
+                       width_mm=D("70")),
         items=[
             LineItem("Projektberatung", "Digitalisierung Rechnungseingang", D("80"), "HUR",
                      D("140.00"), "S", D("20")),
@@ -128,6 +163,7 @@ def sample_small_business(today: date | None = None) -> Invoice:
     )
     inv.bank = BankAccount(iban="DE89370400440532013000", bic="COBADEFFXXX",
                            account_name="Lena Beispiel")
+    inv.logo = Logo()  # Kleinunternehmerin ohne Logo
     inv.items = [
         LineItem("Logo-Entwurf", "inkl. 2 Korrekturschleifen", D("1"), "LS", D("650.00"),
                  "E", D("0")),

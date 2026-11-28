@@ -43,6 +43,20 @@ class BankAccount:
 
 
 @dataclass
+class Logo:
+    """Firmenlogo für den Sichtteil der Rechnung (nicht Bestandteil des XML)."""
+
+    data: str = ""                       # Bild als Base64 (beim Import zu PNG normalisiert)
+    filename: str = ""                   # ursprünglicher Dateiname, nur zur Anzeige
+    position: str = "right"              # "left" oder "right" im Briefkopf
+    width_mm: Decimal = Decimal("45")    # gewünschte Breite; Höhe proportional, begrenzt
+
+    @property
+    def present(self) -> bool:
+        return bool(self.data.strip())
+
+
+@dataclass
 class LineItem:
     name: str = ""                       # BT-153
     description: str = ""                # BT-154
@@ -80,6 +94,7 @@ class Invoice:
     seller: Party = field(default_factory=Party)
     buyer: Party = field(default_factory=Party)
     bank: BankAccount = field(default_factory=BankAccount)
+    logo: Logo = field(default_factory=Logo)
     items: list[LineItem] = field(default_factory=list)
 
     # ------------------------------------------------------------------ JSON
@@ -127,7 +142,8 @@ def _decode(cls: type, data: dict[str, Any]) -> Any:
     return cls(**kwargs)
 
 
-_NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount, "LineItem": LineItem}
+_NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount, "LineItem": LineItem,
+           "Logo": Logo}
 
 
 def _decode_value(type_hint: Any, raw: Any) -> Any:

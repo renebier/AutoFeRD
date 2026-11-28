@@ -3,21 +3,31 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
-from PySide6.QtCore import QDate, Signal
+from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateEdit,
+    QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
     QWidget,
 )
 
+from .. import logo as logo_mod
 from ..codes import COUNTRIES
-from ..model import Address, BankAccount, Party
+from ..model import Address, BankAccount, Logo, Party
 
 
 def to_qdate(value: date) -> QDate:
@@ -190,3 +200,113 @@ class BankForm(QGroupBox):
     def set_value(self, b: BankAccount) -> None:
         for k, w in self.fields.items():
             w.setText(getattr(b, k))
+
+
+class LogoForm(QGroupBox):
+    """Firmenlogo: Auswahl, Vorschau, Position und Breite."""
+
+    changed = Signal()
+    PREVIEW_W, PREVIEW_H = 260, 90
+
+    def __init__(self, parent=None):
+        super().__init__("Logo auf der Rechnung", parent)
+        self._data = ""
+        self._filename = ""
+        lay = QVBoxLayout(self)
+
+        self.preview = QLabel()
+        self.preview.setFixedSize(self.PREVIEW_W, self.PREVIEW_H)
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setFrameShape(QFrame.Shape.StyledPanel)
+        self.preview.setStyleSheet("background: white; color: gray;")
+        lay.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.info = QLabel()
+        self.info.setStyleSheet("color: gray")
+        self.info.setWordWrap(True)
+        lay.addWidget(self.info)
+
+        buttons = QHBoxLayout()
+        self.choose_button = QPushButton("Logo wählen…")
+        self.choose_button.clicked.connect(self.choose_file)
+        self.remove_button = QPushButton("Entfernen")
+        self.remove_button.clicked.connect(self.clear)
+        buttons.addWidget(self.choose_button)
+        buttons.addWidget(self.remove_button)
+        lay.addLayout(buttons)
+
+        form = QFormLayout()
+        self.position = QComboBox()
+        for code, label in logo_mod.POSITIONS.items():
+            self.position.addItem(f"oben {label}", code)
+        self.position.currentIndexChanged.connect(self.changed)
+        form.addRow("Position", self.position)
+        self.width = QSpinBox()
+        self.width.setRange(int(logo_mod.MIN_WIDTH_MM), int(logo_mod.MAX_WIDTH_MM))
+        self.width.setSuffix(" mm")
+        self.width.setValue(45)
+        self.width.setToolTip("Gewünschte Breite. Die Höhe ergibt sich aus dem Seitenverhältnis "
+                              "und ist begrenzt (links 26 mm, rechts 16 mm).")
+        self.width.valueChanged.connect(self.changed)
+        form.addRow("Breite", self.width)
+        lay.addLayout(form)
+        self._refresh()
+
+    # ------------------------------------------------------------ Daten
+    def value(self) -> Logo:
+        return Logo(data=self._data, filename=self._filename,
+                    position=self.position.currentData(), width_mm=Decimal(self.width.value()))
+
+    def set_value(self, logo: Logo) -> None:
+        self._data, self._filename = logo.data, logo.filename
+        set_combo(self.position, logo.position if logo.position in logo_mod.POSITIONS else "right")
+        self.width.setValue(int(logo_mod.clamp_width(logo.width_mm)))
+        self._refresh()
+
+    def load_file(self, path: str) -> None:
+        """Lädt und normalisiert ein Bild (wirft LogoError)."""
+        logo = logo_mod.logo_from_file(path)
+        self._data, self._filename = logo.data, logo.filename
+        self._refresh()
+        self.changed.emit()
+
+    def clear(self) -> None:
+        self._data, self._filename = "", ""
+        self._refresh()
+        self.changed.emit()
+
+    def choose_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Logo wählen", "", logo_mod.FILE_FILTER)
+        if not path:
+            return
+        try:
+            self.load_file(path)
+        except logo_mod.LogoError as exc:
+            QMessageBox.warning(self, "Logo", str(exc))
+
+    # ------------------------------------------------------------ Anzeige
+    def _refresh(self) -> None:
+        has_logo = bool(self._data)
+        self.remove_button.setEnabled(has_logo)
+        self.position.setEnabled(has_logo)
+        self.width.setEnabled(has_logo)
+        if not has_logo:
+            self.preview.setPixmap(QPixmap())
+            self.preview.setText("Kein Logo")
+            self.info.setText("PNG, JPEG, GIF, BMP, WebP oder TIFF. Transparenz und Farben "
+                              "werden automatisch PDF/A-tauglich umgewandelt.")
+            return
+        try:
+            png = logo_mod.logo_png(Logo(data=self._data))
+        except logo_mod.LogoError as exc:
+            self.preview.setPixmap(QPixmap())
+            self.preview.setText("Logo ungültig")
+            self.info.setText(str(exc))
+            return
+        pixmap = QPixmap()
+        pixmap.loadFromData(png, "PNG")
+        self.preview.setPixmap(pixmap.scaled(
+            self.PREVIEW_W - 10, self.PREVIEW_H - 10, Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation))
+        w, h = logo_mod.pixel_size(png)
+        self.info.setText(f"{self._filename or 'Logo'} · {w} × {h} px")

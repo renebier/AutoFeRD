@@ -116,3 +116,54 @@ class TestPriceFormatting:
         invoice.items = [LineItem("Schraube", quantity=D("3"), unit_price=D("0.335"))]
         text = pdf_text(render_pdf(invoice))
         assert "0,335 €" in text and "1,01 €" in text  # 3 × 0,335 = 1,005 → 1,01
+
+
+class TestLogo:
+    @staticmethod
+    def images(data: bytes) -> list:
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            out = []
+            for page in pdf.pages:
+                for _, obj in page.Resources.get("/XObject", {}).items():
+                    if obj.Subtype == "/Image":
+                        out.append({"w": int(obj.Width), "h": int(obj.Height),
+                                    "cs": str(obj.ColorSpace), "smask": "/SMask" in obj,
+                                    "bpc": int(obj.BitsPerComponent)})
+            return out
+
+    def test_sample_logo_drawn_once_on_first_page(self, invoice):
+        invoice.items = invoice.items * 30  # mehrseitig: Logo nur im Briefkopf der 1. Seite
+        imgs_ = self.images(render_pdf(invoice))
+        assert len(imgs_) == 1
+
+    def test_image_is_pdfa_friendly(self, invoice):
+        from autoferd.logo import logo_from_bytes
+        from tests import logo_images
+
+        for factory in (logo_images.rgba_png, logo_images.cmyk_jpeg, logo_images.la_png):
+            invoice.logo = logo_from_bytes(factory())
+            (img,) = self.images(render_pdf(invoice))
+            assert img["cs"] == "/DeviceRGB" and not img["smask"] and img["bpc"] == 8
+
+    def test_no_logo(self, invoice):
+        from autoferd.model import Logo
+
+        invoice.logo = Logo()
+        assert self.images(render_pdf(invoice)) == []
+
+    def test_invalid_logo_is_skipped(self, invoice):
+        invoice.logo.data = "kaputt!!"
+        data = render_pdf(invoice)
+        assert self.images(data) == [] and "Muster Software GmbH" in pdf_text(data)
+
+    @pytest.mark.parametrize("position", ["left", "right"])
+    def test_seller_block_still_printed(self, invoice, position):
+        invoice.logo.position = position
+        text = pdf_text(render_pdf(invoice))
+        assert "Muster Software GmbH" in text and "Beispielstraße 12" in text
+
+    def test_long_name_with_left_logo_does_not_crash(self, invoice):
+        invoice.logo.position = "left"
+        invoice.logo.width_mm = D("80")
+        invoice.seller.name = "Sehr lange Firmenbezeichnung Unternehmensberatung GmbH & Co. KG"
+        assert "Co. KG" in pdf_text(render_pdf(invoice))
