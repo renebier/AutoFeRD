@@ -1,7 +1,7 @@
 # AutoFERD – E-Rechnungen nach ZUGFeRD, Factur-X und XRechnung kostenlos erstellen
 
-[![CI](https://github.com/renebier/AutoFERD/actions/workflows/ci.yml/badge.svg)](https://github.com/renebier/AutoFERD/actions/workflows/ci.yml)
-[![Build EXE](https://github.com/renebier/AutoFERD/actions/workflows/build-exe.yml/badge.svg)](https://github.com/renebier/AutoFERD/actions/workflows/build-exe.yml)
+[![CI](https://github.com/renebier/AutoFeRD/actions/workflows/ci.yml/badge.svg)](https://github.com/renebier/AutoFeRD/actions/workflows/ci.yml)
+[![Build EXE](https://github.com/renebier/AutoFeRD/actions/workflows/build-exe.yml/badge.svg)](https://github.com/renebier/AutoFeRD/actions/workflows/build-exe.yml)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
 
 🇬🇧 **[English README](README.md)**
@@ -48,7 +48,7 @@ Ohne Python: Die GitHub Action **Build EXE** erzeugt bei jedem Push `AutoFERD.ex
 ## Installation aus dem Quellcode
 
 ```bash
-git clone https://github.com/renebier/AutoFERD.git
+git clone https://github.com/renebier/AutoFeRD.git
 cd AutoFERD
 python -m venv .venv
 # Windows: .venv\Scripts\activate   ·   macOS/Linux: source .venv/bin/activate

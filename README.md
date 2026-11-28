@@ -1,7 +1,7 @@
 # AutoFERD – free ZUGFeRD, Factur-X & XRechnung e-invoice generator
 
-[![CI](https://github.com/renebier/AutoFERD/actions/workflows/ci.yml/badge.svg)](https://github.com/renebier/AutoFERD/actions/workflows/ci.yml)
-[![Build EXE](https://github.com/renebier/AutoFERD/actions/workflows/build-exe.yml/badge.svg)](https://github.com/renebier/AutoFERD/actions/workflows/build-exe.yml)
+[![CI](https://github.com/renebier/AutoFeRD/actions/workflows/ci.yml/badge.svg)](https://github.com/renebier/AutoFeRD/actions/workflows/ci.yml)
+[![Build EXE](https://github.com/renebier/AutoFeRD/actions/workflows/build-exe.yml/badge.svg)](https://github.com/renebier/AutoFeRD/actions/workflows/build-exe.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-blue)
 ![ZUGFeRD 2.5.2](https://img.shields.io/badge/ZUGFeRD-2.5.2-214D87)
@@ -91,7 +91,7 @@ No Python needed: the GitHub Action **Build EXE** builds two standalone programs
 Requires Python ≥ 3.10.
 
 ```bash
-git clone https://github.com/renebier/AutoFERD.git
+git clone https://github.com/renebier/AutoFeRD.git
 cd AutoFERD
 python -m venv .venv
 # Windows: .venv\Scripts\activate   ·   macOS/Linux: source .venv/bin/activate

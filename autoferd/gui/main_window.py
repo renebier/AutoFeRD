@@ -1116,8 +1116,8 @@ class MainWindow(QMainWindow):
                  "<br><br>Validation: mandatory fields (DE/AT), XSD and EN 16931 Schematron."
                  "<br><br>Open source under the MIT licence – {url}<br><br>"
                  "Note: no tax or legal advice.",
-                 url="<a href='https://github.com/renebier/AutoFERD'>"
-                     "github.com/renebier/AutoFERD</a>"))
+                 url="<a href='https://github.com/renebier/AutoFeRD'>"
+                     "github.com/renebier/AutoFeRD</a>"))
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt API)
         if self._confirm_discard():

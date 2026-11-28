@@ -54,11 +54,11 @@ dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "saxonche>=12.5"]
 build = ["pyinstaller>=6.10", "saxonche>=12.5"]
 
 [project.urls]
-Homepage = "https://github.com/renebier/AutoFERD"
-Documentation = "https://github.com/renebier/AutoFERD#readme"
-Repository = "https://github.com/renebier/AutoFERD"
-Issues = "https://github.com/renebier/AutoFERD/issues"
-Changelog = "https://github.com/renebier/AutoFERD/blob/HEAD/CHANGELOG.md"
+Homepage = "https://github.com/renebier/AutoFeRD"
+Documentation = "https://github.com/renebier/AutoFeRD#readme"
+Repository = "https://github.com/renebier/AutoFeRD"
+Issues = "https://github.com/renebier/AutoFeRD/issues"
+Changelog = "https://github.com/renebier/AutoFeRD/blob/HEAD/CHANGELOG.md"
 
 [project.scripts]
 autoferd = "autoferd.__main__:main"

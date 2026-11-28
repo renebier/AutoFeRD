@@ -19,7 +19,7 @@ problems go to [SECURITY.md](SECURITY.md), not to public issues.
 ## Development setup
 
 ```bash
-git clone https://github.com/renebier/AutoFERD.git
+git clone https://github.com/renebier/AutoFeRD.git
 cd AutoFERD
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
