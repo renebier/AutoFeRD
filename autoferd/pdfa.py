@@ -47,7 +47,8 @@ def build_xmp(*, title: str, author: str, subject: str, created: datetime,
     t, a, s = escape(title), escape(author), escape(subject)
     props = [
         ("DocumentFileName", "The name of the embedded XML document"),
-        ("DocumentType", "The type of the hybrid document in capital letters, e.g. INVOICE or ORDER"),
+        ("DocumentType",
+         "The type of the hybrid document in capital letters, e.g. INVOICE or ORDER"),
         ("Version", "The actual version of the standard applying to the embedded XML document"),
         ("ConformanceLevel", "The conformance level of the embedded XML document"),
     ]
@@ -115,7 +116,8 @@ def make_zugferd_pdf(pdf_bytes: bytes, xml_bytes: bytes, *, xml_filename: str,
                      conformance_level: str, title: str, author: str, subject: str = "",
                      created: datetime | None = None) -> bytes:
     """Wandelt ein (Sichtteil-)PDF in ein ZUGFeRD-konformes PDF/A-3b um."""
-    created = (created or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+    created = (created or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    created = created.replace(microsecond=0)
     subject = subject or f"Elektronische Rechnung ({conformance_level})"
     producer = f"{APP_NAME} {__version__}"
 

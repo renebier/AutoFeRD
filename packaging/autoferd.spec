@@ -1,0 +1,78 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller-Spezifikation für AutoFERD.
+
+Erzeugt zwei eigenständige Programme (onefile):
+
+* ``AutoFERD``      – grafische Oberfläche (unter Windows ohne Konsolenfenster)
+* ``autoferd-cli``  – Kommandozeile (build / validate / sample), ohne Qt
+
+Aufruf aus dem Projektverzeichnis::
+
+    pyinstaller packaging/autoferd.spec --noconfirm --clean
+"""
+
+import glob
+import importlib.util
+import os
+import sys
+
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+
+ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # noqa: F821 (von PyInstaller gesetzt)
+
+# --- Datendateien --------------------------------------------------------------
+# XSD/Schematron von Factur-X 1.09 (ZUGFeRD 2.5) und die eingebetteten Schriften
+datas = collect_data_files("facturx") + collect_data_files("reportlab", subdir="fonts")
+# Abhängigkeiten von factur-x: Währungstabelle, IBAN-Daten, eigene Paket-Metadaten
+datas += collect_data_files("iso4217") + collect_data_files("stdnum")
+datas += copy_metadata("factur-x")
+
+# --- Saxon (Schematron-Prüfung) --------------------------------------------------
+# saxonche ist ein einzelnes Erweiterungsmodul mit großer nativer Bibliothek:
+#   Linux/macOS: <site-packages>/saxonche.libs/*   (per RPATH referenziert)
+#   Windows:     <site-packages>/saxonc*.dll, msvcp140-*.dll (neben der .pyd)
+binaries = []
+hiddenimports = ["PIL.ImageCms"]
+_sx = importlib.util.find_spec("saxonche")
+if _sx is not None and _sx.origin:
+    hiddenimports.append("saxonche")
+    sx_dir = os.path.dirname(_sx.origin)
+    for lib in glob.glob(os.path.join(sx_dir, "saxonche.libs", "*")):
+        binaries.append((lib, "saxonche.libs"))
+    for pattern in ("saxonc*.dll", "msvcp140-*.dll"):
+        for lib in glob.glob(os.path.join(sx_dir, pattern)):
+            binaries.append((lib, "."))
+else:
+    print("WARNUNG: saxonche nicht installiert – EXE prüft ohne Schematron.", file=sys.stderr)
+
+excludes = ["tkinter", "matplotlib", "numpy", "IPython", "pytest", "_pytest"]
+qt_unused = [
+    "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineWidgets", "PySide6.QtMultimedia", "PySide6.Qt3DCore",
+    "PySide6.QtCharts", "PySide6.QtDataVisualization", "PySide6.QtPdf", "PySide6.QtSql",
+    "PySide6.QtOpenGL", "PySide6.QtSvg", "PySide6.QtBluetooth", "PySide6.QtPositioning",
+]
+
+gui = Analysis(  # noqa: F821
+    [os.path.join(SPECPATH, "autoferd_gui.py")],  # noqa: F821
+    pathex=[ROOT], binaries=binaries, datas=datas, hiddenimports=hiddenimports,
+    excludes=excludes + qt_unused, noarchive=False,
+)
+cli = Analysis(  # noqa: F821
+    [os.path.join(SPECPATH, "autoferd_cli.py")],  # noqa: F821
+    pathex=[ROOT], binaries=binaries, datas=datas, hiddenimports=hiddenimports,
+    excludes=excludes + ["PySide6", "shiboken6", "autoferd.gui"], noarchive=False,
+)
+
+gui_exe = EXE(  # noqa: F821
+    PYZ(gui.pure),  # noqa: F821
+    gui.scripts, gui.binaries, gui.datas, [],
+    name="AutoFERD", console=False, debug=False, strip=False, upx=False,
+    runtime_tmpdir=None, disable_windowed_traceback=False,
+)
+cli_exe = EXE(  # noqa: F821
+    PYZ(cli.pure),  # noqa: F821
+    cli.scripts, cli.binaries, cli.datas, [],
+    name="autoferd-cli", console=True, debug=False, strip=False, upx=False,
+    runtime_tmpdir=None,
+)

@@ -10,25 +10,53 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QKeySequence
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog,
-                               QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
-                               QPlainTextEdit, QPushButton, QRadioButton, QScrollArea,
-                               QSpinBox, QStyle, QTabWidget, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QSpinBox,
+    QStyle,
+    QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import APP_NAME, __version__
 from ..builder import InvoiceInvalidError, build_to_file
 from ..calc import compute
 from ..cii import build_xml
 from ..codes import COMMON_VAT_RATES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES
-from ..model import BankAccount, Invoice, Party, to_decimal
+from ..model import Invoice, to_decimal
 from ..pdf_render import fmt_money
 from ..samples import SAMPLES
 from ..validate import ERROR, Finding, ValidationReport, validate_invoice, validate_pdf
 from .items import ItemsWidget
-from .widgets import (BankForm, OptionalDate, PartyForm, from_qdate, make_combo,
-                      make_date_edit, set_combo, to_qdate)
+from .widgets import (
+    BankForm,
+    OptionalDate,
+    PartyForm,
+    from_qdate,
+    make_combo,
+    make_date_edit,
+    set_combo,
+    to_qdate,
+)
 
 TAB_SELLER, TAB_BUYER, TAB_INVOICE, TAB_ITEMS, TAB_CHECK = range(5)
 
@@ -327,9 +355,9 @@ class MainWindow(QMainWindow):
         number = self.number.text().strip()
         try:
             prepaid = to_decimal(self.prepaid.text())
-        except ValueError:
+        except ValueError as exc:
             if strict:
-                raise ValueError("„Bereits gezahlt“ ist keine gültige Zahl.")
+                raise ValueError("„Bereits gezahlt“ ist keine gültige Zahl.") from exc
             prepaid = Decimal("0")
         return Invoice(
             profile=self.profile.currentData(),
@@ -521,7 +549,8 @@ class MainWindow(QMainWindow):
         return True
 
     def save_invoice_as(self) -> bool:
-        suggestion = str(Path(self._last_dir()) / f"{self.number.text().strip() or 'rechnung'}.json")
+        name = self.number.text().strip() or "rechnung"
+        suggestion = str(Path(self._last_dir()) / f"{name}.json")
         path, _ = QFileDialog.getSaveFileName(self, "Rechnung speichern", suggestion,
                                               "AutoFERD-Rechnung (*.json)")
         if not path:

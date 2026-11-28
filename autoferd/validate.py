@@ -12,8 +12,15 @@ from pathlib import Path
 from lxml import etree
 
 from .calc import Totals, compute
-from .codes import (EU_COUNTRIES, INVOICE_TYPES, PAYMENT_MEANS, PAYMENT_MEANS_NEED_IBAN,
-                    PROFILES, UNITS, VAT_CATEGORIES)
+from .codes import (
+    EU_COUNTRIES,
+    INVOICE_TYPES,
+    PAYMENT_MEANS,
+    PAYMENT_MEANS_NEED_IBAN,
+    PROFILES,
+    UNITS,
+    VAT_CATEGORIES,
+)
 from .model import Invoice, Party
 
 ERROR = "Fehler"
@@ -272,7 +279,8 @@ _XSD_CACHE: etree.XMLSchema | None = None
 def check_xsd(xml: bytes) -> list[Finding]:
     global _XSD_CACHE
     if _XSD_CACHE is None:
-        _XSD_CACHE = etree.XMLSchema(etree.parse(os.path.join(_facturx_dir(), "Factur-X_EN16931.xsd")))
+        xsd_path = os.path.join(_facturx_dir(), "Factur-X_EN16931.xsd")
+        _XSD_CACHE = etree.XMLSchema(etree.parse(xsd_path))
     try:
         doc = etree.fromstring(xml)
     except etree.XMLSyntaxError as exc:
@@ -288,7 +296,8 @@ _SAXON: dict = {}
 
 # Regeln, die bei bestimmten Profilen nicht anwendbar sind bzw. durch das XSD erzwungen werden
 _IGNORED = {
-    "XRECHNUNG": {"FX-SCH-A-000556"},  # Guideline-ID der XRechnung ist im Factur-X-Schematron unbekannt
+    # Guideline-ID der XRechnung ist im Factur-X-Schematron unbekannt
+    "XRECHNUNG": {"FX-SCH-A-000556"},
 }
 
 
@@ -325,7 +334,8 @@ def check_schematron(xml: bytes, profile: str = "EN16931") -> list[Finding] | No
         location = fa.get("location") or ""
         if rule in ignored:
             continue
-        if rule == "PEPPOL-EN16931-R008" and "ApplicableHeaderTradeDelivery" in location.split("/")[-1]:
+        last_step = location.split("/")[-1]
+        if rule == "PEPPOL-EN16931-R008" and "ApplicableHeaderTradeDelivery" in last_step:
             continue  # Pflichtelement laut XSD, darf leer sein
         text = " ".join((fa.findtext("svrl:text", namespaces=ns) or "").split())
         level = WARNING if (fa.get("flag") or "").lower() in ("warning", "information") else ERROR
@@ -380,7 +390,7 @@ def validate_pdf(path: str | Path) -> ValidationReport:
     with pikepdf.open(path) as pdf:
         meta = pdf.open_metadata()
         part = meta.get("pdfaid:part")
-        level = meta.get(f"{{urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#}}ConformanceLevel")
+        level = meta.get("{urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#}ConformanceLevel")
         if part != "3":
             report.findings.append(Finding(ERROR, "PDF/A", f"PDF ist nicht als PDF/A-3 "
                                            f"gekennzeichnet (pdfaid:part={part}).", source="PDF"))
@@ -395,9 +405,10 @@ def validate_pdf(path: str | Path) -> ValidationReport:
         report.findings.append(Finding(WARNING, "BT-24", f"Profil „{guideline}“ wird von AutoFERD "
                                        "nur eingeschränkt geprüft.", source="PDF"))
         profile = "EN16931"
-    if filename != PROFILES[profile]["filename"]:
+    expected = PROFILES[profile]["filename"]
+    if filename != expected:
         report.findings.append(Finding(WARNING, "PDF", f"Eingebettete Datei heißt „{filename}“, "
-                                       f"erwartet „{PROFILES[profile]['filename']}“.", source="PDF"))
+                                       f"erwartet „{expected}“.", source="PDF"))
     report.extend(check_xsd(xml))
     sch = check_schematron(xml, profile)
     if sch is not None:

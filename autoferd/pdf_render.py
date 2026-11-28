@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 import os
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from xml.sax.saxutils import escape
 
 import reportlab
@@ -20,8 +20,16 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (BaseDocTemplate, Frame, KeepTogether, PageTemplate,
-                                Paragraph, Spacer, Table, TableStyle)
+from reportlab.platypus import (
+    BaseDocTemplate,
+    Frame,
+    KeepTogether,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 from . import APP_NAME, __version__
 from .calc import Totals, compute, line_net
@@ -55,11 +63,25 @@ def _register_fonts() -> None:
 
 # ----------------------------------------------------------------- Formatierung
 
-def fmt_money(value: Decimal, currency: str = "EUR") -> str:
-    sign = "-" if value < 0 else ""
-    text = f"{abs(value):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+def _fmt_decimal(value: Decimal, decimals: int, currency: str) -> str:
+    # Kaufmännisch runden (wie calc.q2) – Pythons Format würde "Banker's Rounding" nutzen
+    q = Decimal(value).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    sign = "-" if q < 0 else ""
+    text = f"{abs(q):,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
     symbol = "€" if currency == "EUR" else currency
     return f"{sign}{text} {symbol}"
+
+
+def fmt_money(value: Decimal, currency: str = "EUR") -> str:
+    """Geldbetrag mit 2 Nachkommastellen, z. B. ``1.234,50 €``."""
+    return _fmt_decimal(value, 2, currency)
+
+
+def fmt_price(value: Decimal, currency: str = "EUR") -> str:
+    """Einzelpreis: mindestens 2, höchstens 4 Nachkommastellen (z. B. ``0,335 €``)."""
+    exponent = Decimal(value).normalize().as_tuple().exponent
+    decimals = min(max(-exponent if isinstance(exponent, int) else 2, 2), 4)
+    return _fmt_decimal(value, decimals, currency)
 
 
 def fmt_number(value: Decimal) -> str:
@@ -148,7 +170,8 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
         _draw_footer(canvas, invoice, styles)
 
     doc.addPageTemplates([
-        PageTemplate(id="First", frames=[first_frame], onPage=on_first, autoNextPageTemplate="Later"),
+        PageTemplate(id="First", frames=[first_frame], onPage=on_first,
+                     autoNextPageTemplate="Later"),
         PageTemplate(id="Later", frames=[later_frame], onPage=on_later),
     ])
 
@@ -194,7 +217,7 @@ def _draw_letterhead(canvas, invoice: Invoice, styles) -> None:
              f"{s.address.postcode} {s.address.city}".strip(),
              COUNTRIES.get(s.address.country, s.address.country)]
     y = PAGE_H - 27 * mm
-    for line in [l for l in lines if l]:
+    for line in [x for x in lines if x]:
         canvas.drawRightString(PAGE_W - RIGHT, y, line)
         y -= 3.8 * mm
 
@@ -216,7 +239,7 @@ def _draw_letterhead(canvas, invoice: Invoice, styles) -> None:
         addr.append(COUNTRIES.get(b.address.country, b.address.country).upper())
     canvas.setFillColor(colors.black)
     y = top - 11 * mm
-    for i, line in enumerate([l for l in addr if l]):
+    for i, line in enumerate([x for x in addr if x]):
         canvas.setFont(FONT_BOLD if i == 0 else FONT, 10)
         canvas.drawString(20 * mm, y, line[:60])
         y -= 4.6 * mm
@@ -268,9 +291,9 @@ def _draw_footer(canvas, invoice: Invoice, styles) -> None:
     shares = [0.22, 0.26, 0.22, 0.30]
     canvas.setFillColor(GREY)
     x = LEFT
-    for share, col in zip(shares, cols):
+    for share, col in zip(shares, cols, strict=True):
         y = 22.5 * mm
-        for line in [l for l in col if l]:
+        for line in [x for x in col if x]:
             _fit_string(canvas, x, y, line, share * total_w - 2 * mm)
             y -= 3.2 * mm
         x += share * total_w
@@ -293,11 +316,14 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
                                        item.description] if x)
         if extra:
             desc.append(_p(extra, st["cell_desc"]))
-        vat = f"{fmt_number(item.vat_rate)} %" if item.vat_category in ("S", "Z") else item.vat_category
+        if item.vat_category in ("S", "Z"):
+            vat = f"{fmt_number(item.vat_rate)} %"
+        else:
+            vat = item.vat_category
         rows.append([
             _p(str(idx), st["cell"]), desc, _p(fmt_number(item.quantity), st["cell_r"]),
             _p(UNITS.get(item.unit, item.unit), st["cell"]),
-            _p(fmt_money(item.unit_price, invoice.currency), st["cell_r"]),
+            _p(fmt_price(item.unit_price, invoice.currency), st["cell_r"]),
             _p(vat, st["cell_r"]),
             _p(fmt_money(line_net(item), invoice.currency), st["cell_r"]),
         ])

@@ -93,11 +93,11 @@ class Invoice:
         Path(path).write_text(self.to_json(), encoding="utf-8")
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Invoice":
+    def from_dict(cls, data: dict[str, Any]) -> Invoice:
         return _decode(cls, data)
 
     @classmethod
-    def load(cls, path: str | Path) -> "Invoice":
+    def load(cls, path: str | Path) -> Invoice:
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
@@ -131,7 +131,10 @@ _NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount, "Line
 
 
 def _decode_value(type_hint: Any, raw: Any) -> Any:
-    hint = type_hint if isinstance(type_hint, str) else getattr(type_hint, "__name__", str(type_hint))
+    if isinstance(type_hint, str):
+        hint = type_hint
+    else:
+        hint = getattr(type_hint, "__name__", str(type_hint))
     if raw is None:
         return None
     if hint in _NESTED:

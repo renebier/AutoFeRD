@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# AutoFERD: CI-/Build-Artefakte
+.mustang/
+mustang-pruefung/
+smoke/
+paket/
+*.pdf.log
+!packaging/autoferd.spec

@@ -6,6 +6,7 @@ Beispiele::
     python -m autoferd build rechnung.json -o rechnung.pdf
     python -m autoferd validate rechnung.pdf    # oder rechnung.json
     python -m autoferd sample 0 -o beispiel.json
+    python -m autoferd --selftest test.pdf      # Funktionstest inkl. GUI
 """
 
 from __future__ import annotations
@@ -14,20 +15,30 @@ import argparse
 import sys
 from pathlib import Path
 
+CLI_COMMANDS = ("build", "validate", "sample", "-h", "--help", "--version")
 
-def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    if not argv or argv[0] not in ("build", "validate", "sample", "-h", "--help", "--version"):
+
+def main(argv: list[str] | None = None, *, gui: bool = True) -> int:
+    """Startet GUI oder CLI. Mit ``gui=False`` (Konsolen-EXE) immer CLI."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if gui and argv[:1] == ["--selftest"]:
+        from .gui import selftest
+
+        return selftest(argv[1] if len(argv) > 1 else "autoferd-selftest.pdf")
+    if gui and (not argv or argv[0] not in CLI_COMMANDS):
         from .gui import run
 
         return run([sys.argv[0], *argv])
+    return cli(argv)
 
+
+def build_parser() -> argparse.ArgumentParser:
     from . import __version__
 
     parser = argparse.ArgumentParser(prog="autoferd",
                                      description="ZUGFeRD-Rechnungen erstellen und prüfen")
     parser.add_argument("--version", action="version", version=f"AutoFERD {__version__}")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd")
 
     p_build = sub.add_parser("build", help="Rechnung (JSON) in ZUGFeRD-PDF umwandeln")
     p_build.add_argument("input", type=Path)
@@ -41,8 +52,15 @@ def main(argv: list[str] | None = None) -> int:
     p_sample = sub.add_parser("sample", help="Beispielrechnung als JSON ausgeben")
     p_sample.add_argument("index", type=int, nargs="?")
     p_sample.add_argument("-o", "--output", type=Path)
+    return parser
 
+
+def cli(argv: list[str]) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
+    if args.cmd is None:
+        parser.print_help()
+        return 0
 
     from .builder import InvoiceInvalidError, build_to_file
     from .model import Invoice
@@ -55,15 +73,30 @@ def main(argv: list[str] | None = None) -> int:
             for i, name in enumerate(names):
                 print(f"{i}: {name}")
             return 0
+        if not 0 <= args.index < len(names):
+            print(f"Unbekanntes Beispiel {args.index} (0–{len(names) - 1}).", file=sys.stderr)
+            return 2
         inv = SAMPLES[names[args.index]]()
         if args.output:
             inv.save(args.output)
+            print(f"Beispiel gespeichert: {args.output}")
         else:
             print(inv.to_json())
         return 0
 
+    if not args.input.is_file():
+        print(f"Datei nicht gefunden: {args.input}", file=sys.stderr)
+        return 2
+    try:
+        inv = Invoice.load(args.input) if args.input.suffix.lower() != ".pdf" else None
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"Datei konnte nicht gelesen werden: {exc}", file=sys.stderr)
+        return 2
+
     if args.cmd == "build":
-        inv = Invoice.load(args.input)
+        if inv is None:
+            print("build erwartet eine JSON-Rechnung.", file=sys.stderr)
+            return 2
         out = args.output or args.input.with_suffix(".pdf")
         try:
             result = build_to_file(inv, out, schematron=not args.no_schematron)
@@ -77,14 +110,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ZUGFeRD-PDF erstellt: {out} ({result.xml_filename})")
         return 0
 
-    if args.cmd == "validate":
-        if args.input.suffix.lower() == ".pdf":
-            report = validate_pdf(args.input)
-        else:
-            report = validate_invoice(Invoice.load(args.input))
-        print(report.as_text())
-        return 1 if report.has_errors else 0
-    return 0
+    # validate
+    report = validate_pdf(args.input) if inv is None else validate_invoice(inv)
+    print(report.as_text())
+    return 1 if report.has_errors else 0
+
+
+def console() -> int:
+    """Einstieg der Konsolen-EXE (ohne GUI-Abhängigkeiten)."""
+    return main(gui=False)
 
 
 if __name__ == "__main__":

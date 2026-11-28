@@ -1,0 +1,118 @@
+"""Sichtteil der Rechnung (ReportLab) und Formatierungsfunktionen."""
+
+import io
+from datetime import date
+from decimal import Decimal as D
+
+import pikepdf
+import pytest
+from pypdf import PdfReader
+
+from autoferd.model import LineItem
+from autoferd.pdf_render import fmt_date, fmt_iban, fmt_money, fmt_number, render_pdf
+from autoferd.samples import sample_reverse_charge, sample_xrechnung
+
+
+def pdf_text(data: bytes) -> str:
+    return "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(data)).pages)
+
+
+class TestFormatting:
+    @pytest.mark.parametrize("value,expected", [
+        ("0", "0,00 €"), ("1", "1,00 €"), ("1234.5", "1.234,50 €"),
+        ("1234567.891", "1.234.567,89 €"), ("-50", "-50,00 €"), ("0.005", "0,01 €"),
+    ])
+    def test_money(self, value, expected):
+        assert fmt_money(D(value)) == expected
+
+    def test_money_other_currency(self):
+        assert fmt_money(D("10"), "CHF") == "10,00 CHF"
+
+    @pytest.mark.parametrize("value,expected", [
+        ("3.5", "3,5"), ("19", "19"), ("19.00", "19"), ("1000", "1.000"),
+        ("1234.25", "1.234,25"), ("0", "0"), ("-2", "-2"),
+    ])
+    def test_number(self, value, expected):
+        assert fmt_number(D(value)) == expected
+
+    def test_date(self):
+        assert fmt_date(date(2026, 3, 5)) == "05.03.2026"
+        assert fmt_date(None) == ""
+
+    def test_iban(self):
+        assert fmt_iban("de02120300000000202051") == "DE02 1203 0000 0000 2020 51"
+
+
+class TestRender:
+    def test_returns_pdf(self, invoice):
+        data = render_pdf(invoice)
+        assert data.startswith(b"%PDF-")
+
+    def test_contains_key_information(self, invoice):
+        text = pdf_text(render_pdf(invoice))
+        for expected in ["Rechnung Nr. RE-2026-0001", "Beispiel Handel AG", "27.11.2026",
+                         "Softwarelizenz AutoFERD Pro", "1.665,12 €", "USt 19 % auf 1.327,50 €",
+                         "DE02 1203 0000 0000 2020 51", "DE123456789", "PO-4711"]:
+            assert expected in text, expected
+
+    def test_exemption_hint_printed(self):
+        text = pdf_text(render_pdf(sample_reverse_charge()))
+        assert "Hinweis: Steuerschuldnerschaft des Leistungsempfängers" in text
+        assert "01.11.2026 – 27.11.2026" in text  # Leistungszeitraum
+        assert "ÖSTERREICH" in text  # Auslandsanschrift mit Land
+
+    def test_xrechnung_shows_leitweg_id(self):
+        text = pdf_text(render_pdf(sample_xrechnung()))
+        assert "Leitweg-ID" in text and "04011000-12345-34" in text
+
+    def test_prepaid_and_credit_note(self, invoice):
+        invoice.prepaid_amount = D("100")
+        invoice.type_code = "381"
+        invoice.preceding_invoice = "RE-2026-0000"
+        invoice.preceding_invoice_date = date(2026, 10, 1)
+        text = pdf_text(render_pdf(invoice))
+        assert "Gutschrift / Storno Nr. RE-2026-0001" in text
+        assert "Bereits gezahlt" in text and "1.565,12 €" in text
+        assert "Bezug: Rechnung Nr. RE-2026-0000 vom 01.10.2026" in text
+
+    def test_cash_payment_text(self, invoice):
+        invoice.payment_means = "10"
+        assert "Zahlungsart: Barzahlung" in pdf_text(render_pdf(invoice))
+
+    def test_multi_page(self, invoice):
+        invoice.items = [LineItem(f"Position {i}", quantity=D("1"), unit_price=D("1"))
+                         for i in range(60)]
+        data = render_pdf(invoice)
+        reader = PdfReader(io.BytesIO(data))
+        assert len(reader.pages) >= 2
+        assert "Seite 2" in reader.pages[1].extract_text()
+        assert "Rechnung RE-2026-0001" in reader.pages[1].extract_text()  # Kopfzeile Folgeseite
+
+    def test_only_embedded_fonts(self, invoice):
+        with pikepdf.open(io.BytesIO(render_pdf(invoice))) as pdf:
+            for page in pdf.pages:
+                for font in page.Resources.Font.values():
+                    assert "Helvetica" not in str(font.BaseFont)
+                    assert "/FontFile2" in font.FontDescriptor, font.BaseFont
+
+    def test_long_texts_do_not_crash(self, invoice):
+        invoice.seller.email = "sehr.lange.adresse.fuer.rechnungen@" + "x" * 60 + ".example"
+        invoice.items[0].name = "Bezeichnung " * 40
+        invoice.items[0].description = "Beschreibung & <Sonderzeichen> " * 10
+        assert pdf_text(render_pdf(invoice))
+
+
+class TestPriceFormatting:
+    @pytest.mark.parametrize("value,expected", [
+        ("199", "199,00 €"), ("39.9", "39,90 €"), ("0.335", "0,335 €"),
+        ("1.23456", "1,2346 €"), ("1250.5", "1.250,50 €"), ("0.12345", "0,1235 €"),
+    ])
+    def test_price(self, value, expected):
+        from autoferd.pdf_render import fmt_price
+
+        assert fmt_price(D(value)) == expected
+
+    def test_price_shown_with_full_precision(self, invoice):
+        invoice.items = [LineItem("Schraube", quantity=D("3"), unit_price=D("0.335"))]
+        text = pdf_text(render_pdf(invoice))
+        assert "0,335 €" in text and "1,01 €" in text  # 3 × 0,335 = 1,005 → 1,01

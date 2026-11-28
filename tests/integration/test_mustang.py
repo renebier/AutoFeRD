@@ -1,0 +1,55 @@
+"""Externe Prüfung mit dem Mustang-Validator (XML, Schematron inkl. XRechnung, PDF/A via veraPDF).
+
+Läuft nur, wenn ``MUSTANG_JAR`` auf ``Mustang-CLI-<version>.jar`` zeigt und Java installiert ist
+(in der CI automatisch). Lokal z. B.::
+
+    MUSTANG_JAR=~/Downloads/Mustang-CLI-2.26.0.jar pytest -m mustang
+"""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from autoferd.builder import build_to_file
+from autoferd.samples import sample_xrechnung
+
+pytestmark = pytest.mark.mustang
+
+
+def run_mustang(jar: Path, pdf: Path) -> tuple[int, etree._Element]:
+    proc = subprocess.run(
+        ["java", "-jar", str(jar), "--action", "validate", "--source", str(pdf), "--no-notices"],
+        capture_output=True, timeout=600, check=False,
+    )
+    report = proc.stdout.decode("utf-8", "replace")
+    start = report.find("<?xml")
+    assert start >= 0, f"Kein Prüfbericht:\n{proc.stdout!r}\n{proc.stderr[-2000:]!r}"
+    (pdf.parent / (pdf.name + ".mustang.xml")).write_text(report[start:], encoding="utf-8")
+    return proc.returncode, etree.fromstring(report[start:].encode("utf-8"))
+
+
+def test_samples_valid(mustang_jar, any_sample, tmp_path):
+    pdf = tmp_path / "rechnung.pdf"
+    build_to_file(any_sample, pdf)
+    code, report = run_mustang(mustang_jar, pdf)
+    pdf_summary = report.find("pdf/summary").get("status")
+    xml_summary = report.find("xml/summary").get("status")
+    errors = [e.text for e in report.iter("error")]
+    assert pdf_summary == "valid", f"PDF/A ungültig: {errors}"
+    assert xml_summary == "valid", f"XML ungültig: {errors}"
+    assert report.find("summary").get("status") == "valid"
+    assert code == 0
+
+
+def test_invalid_xrechnung_rejected(mustang_jar, tmp_path):
+    """Gegenprobe: Ohne Leitweg-ID muss Mustang die XRechnung ablehnen (BR-DE-15)."""
+    inv = sample_xrechnung()
+    inv.buyer_reference = ""
+    pdf = tmp_path / "ungueltig.pdf"
+    build_to_file(inv, pdf, strict=False)
+    code, report = run_mustang(mustang_jar, pdf)
+    assert report.find("summary").get("status") == "invalid"
+    assert code != 0
+    assert any("BR-DE-15" in (e.text or "") for e in report.iter("error"))

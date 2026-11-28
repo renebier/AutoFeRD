@@ -6,9 +6,20 @@ from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import (QAbstractItemView, QFormLayout, QGroupBox, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..calc import Totals, line_net
 from ..codes import UNITS, VAT_CATEGORIES
@@ -167,14 +178,15 @@ class ItemsWidget(QWidget):
                     continue
                 try:
                     values[key] = to_decimal(self._text(row, col))
-                except ValueError:
+                except ValueError as exc:
                     if strict:
                         raise ValueError(f"Position {row + 1}: „{self._text(row, col)}“ ist "
-                                         f"keine gültige Zahl ({COLS[col]}).")
+                                         f"keine gültige Zahl ({COLS[col]}).") from exc
                     values[key] = Decimal("0")
             out.append(LineItem(
                 name=self._text(row, C_NAME), description=self._text(row, C_DESC),
-                item_id=self._text(row, C_ID), unit=self.table.cellWidget(row, C_UNIT).currentData(),
+                item_id=self._text(row, C_ID),
+                unit=self.table.cellWidget(row, C_UNIT).currentData(),
                 vat_category=self.table.cellWidget(row, C_CAT).currentData(), **values,
             ))
         return out
@@ -264,8 +276,8 @@ class ItemsWidget(QWidget):
             return
         rows = [("Summe netto", fmt_money(totals.line_total, currency))]
         for b in totals.breakdown:
-            label = (f"USt {fmt_number(b.rate)} %" if b.rate is not None and b.category in ("S", "Z")
-                     else f"USt Kat. {b.category}")
+            percent = b.rate is not None and b.category in ("S", "Z")
+            label = f"USt {fmt_number(b.rate)} %" if percent else f"USt Kat. {b.category}"
             rows.append((f"{label} auf {fmt_money(b.basis, currency)}", fmt_money(b.tax, currency)))
         rows.append(("<b>Gesamtbetrag</b>", f"<b>{fmt_money(totals.grand_total, currency)}</b>"))
         if totals.prepaid:

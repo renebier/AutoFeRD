@@ -58,8 +58,9 @@ Unten werden Netto, USt und Brutto live angezeigt. Das Menü enthält Neu, Öffn
 - [x] Prüfung: Pflichtfelder (DE und AT, z. B. UID des Empfängers über 10.000 €), XSD, EN-16931-Schematron
 - [x] GUI mit allen Registerkarten, JSON speichern und laden, Absender-Vorlage
 - [x] CLI: `autoferd build rechnung.json -o rechnung.pdf`, `autoferd validate datei.pdf`
-- [x] Tests (pytest, 63 Tests inkl. GUI headless)
-- [ ] Gegenprüfung der Ausgabe mit dem externen Validator **Mustang** (XML, Schematron inkl. XRechnung, PDF/A via veraPDF). Steht noch aus, siehe README.
+- [x] Test-Suite (rund 340 Tests: unit, gui, integration; etwa 94 % Abdeckung)
+- [x] Gegenprüfung mit dem externen Validator **Mustang 2.26.0**: PDF/A-3b über veraPDF konform, XML und Schematron (inkl. XRechnung/BR-DE) gültig
+- [x] GitHub Actions: CI (Lint, Tests auf Linux/Windows/macOS, Mustang) und EXE-Build (PyInstaller, getestete Artefakte, Release bei Tags)
 
 ### Phase 2 – Ausbau
 - Nachlässe und Zuschläge auf Beleg- und Positionsebene (BG-20/21, BG-27/28)
@@ -71,6 +72,7 @@ Unten werden Netto, USt und Brutto live angezeigt. Das Menü enthält Neu, Öffn
 - Export als XRechnung-UBL bzw. Peppol BIS und als ebInterface (österreichischer Bund)
 
 ### Phase 3 – Verteilung
-- Installer bzw. Einzeldatei (PyInstaller) für Windows und macOS
+- [x] Einzeldatei-EXE (PyInstaller) für Windows und Linux über GitHub Actions
+- Code-Signatur der EXE, Installer (MSI), macOS-App-Bundle
 - Mehrsprachigkeit (DE/EN)
 - Umstellung auf ZUGFeRD 3.0 und EN 16931-1:2026, sobald veröffentlicht (geplant 2027)

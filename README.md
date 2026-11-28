@@ -1,5 +1,8 @@
 # AutoFERD
 
+[![CI](https://github.com/renebier/AutoFERD/actions/workflows/ci.yml/badge.svg)](https://github.com/renebier/AutoFERD/actions/workflows/ci.yml)
+[![Build EXE](https://github.com/renebier/AutoFERD/actions/workflows/build-exe.yml/badge.svg)](https://github.com/renebier/AutoFERD/actions/workflows/build-exe.yml)
+
 **E-Rechnungen nach ZUGFeRD erstellen, mit grafischer Oberfläche, in Python.**
 
 Mit AutoFERD trägt man Rechnungsdaten in ein Formular ein. Das Programm erzeugt daraus eine **ZUGFeRD-konforme PDF**: ein PDF/A-3-Dokument mit lesbarem Rechnungslayout und eingebetteter XML-Datei (`factur-x.xml`) im europäischen Standard **EN 16931** (Syntax UN/CEFACT CII).
@@ -36,7 +39,20 @@ Mit AutoFERD trägt man Rechnungsdaten in ein Formular ein. Das Programm erzeugt
 - Rechnungen als **JSON** speichern und laden, **Absenderdaten als Vorlage** speichern, automatische Vorschläge für Rechnungsnummern, **Beispielrechnungen** (DE, AT, Reverse Charge, Kleinunternehmer, XRechnung).
 - **Kommandozeile** für Automatisierung (`build`, `validate`, `sample`).
 
-## Installation
+## Fertiges Programm herunterladen (Windows-EXE)
+
+Ohne Python geht es so: Die GitHub Action **Build EXE** kompiliert bei jedem Push zwei eigenständige Programme und testet sie vor dem Hochladen:
+
+| Datei | Zweck |
+|---|---|
+| `AutoFERD.exe` | Grafische Oberfläche (Doppelklick) |
+| `autoferd-cli.exe` | Kommandozeile für Automatisierung (`build`, `validate`, `sample`) |
+
+**Download:** *Actions → Build EXE →* letzter erfolgreicher Lauf *→ Artifacts → `AutoFERD-windows`*. Bei Versions-Tags (`v0.1.0` usw.) erscheint das Paket zusätzlich unter **Releases**.
+
+> Die EXE ist nicht code-signiert. Windows SmartScreen kann deshalb beim ersten Start warnen (*Weitere Informationen → Trotzdem ausführen*). Der erste Start dauert einige Sekunden, weil sich das Programm entpackt.
+
+## Installation aus dem Quellcode
 
 Voraussetzung ist Python ≥ 3.10.
 
@@ -93,14 +109,24 @@ Exit-Codes: `0` = in Ordnung, `1` = Prüfung mit Fehlern, `2` = Erstellung wegen
 | Einbettung | `/EmbeddedFiles` und `/AF` am Katalog, Filespec mit `/AFRelationship /Alternative`, MIME-Typ `text/xml` |
 | Maßgeblicher Teil | Der XML-Teil (deutsches BMF-Schreiben). Der Sichtteil wird aus denselben Daten erzeugt. |
 
-### Externe Gegenprüfung (empfohlen)
+### Externe Gegenprüfung mit Mustang
 
-AutoFERD prüft XML, XSD und Schematron selbst. Eine vollständige **PDF/A-Prüfung mit veraPDF** gehört nicht dazu. Erzeugte Dateien sollten vor dem produktiven Einsatz extern geprüft werden, z. B. mit:
+Alle Beispielrechnungen werden mit dem unabhängigen Validator **Mustang 2.26.0** geprüft:
 
-- **Mustang** (XML, Schematron inkl. XRechnung und PDF/A über veraPDF):
-  `java -jar Mustang-CLI-2.26.0.jar --action validate --source rechnung.pdf`
-  (Download von Maven Central, `org.mustangproject:Mustang-CLI`)
-- dem **KoSIT-Validator** für XRechnung oder **veraPDF** für PDF/A
+- PDF/A-3b über **veraPDF**: konform, 0 Fehler bei rund 3.900 Prüfungen
+- XML und Schematron: gültig, beim Profil XRECHNUNG inklusive der **KoSIT-Regeln (BR-DE)**
+
+Eine Gegenprobe zeigt, dass die Prüfung greift: Eine XRechnung ohne Leitweg-ID wird mit **BR-DE-15** abgelehnt.
+
+Diese Prüfung läuft bei jedem Push automatisch in der CI (Job *Externe Prüfung*). Die Prüfberichte stehen dort als Artefakt `mustang-pruefberichte` zum Download.
+
+Eigene Dateien prüfen:
+
+```bash
+java -jar Mustang-CLI-2.26.0.jar --action validate --source rechnung.pdf
+```
+
+Mustang gibt es auf Maven Central unter `org.mustangproject:Mustang-CLI`.
 
 ## Grenzen der Version 0.1
 
@@ -123,8 +149,13 @@ autoferd/
 ├── validate.py     Pflichtangaben, XSD, Schematron, PDF-Prüfung
 ├── builder.py      Gesamtablauf
 ├── samples.py      Beispielrechnungen (fiktiv)
-└── gui/            PySide6-Oberfläche
-tests/              pytest-Suite
+└── gui/            PySide6-Oberfläche (inkl. Selbsttest --selftest)
+tests/
+├── unit/           Module einzeln: Codelisten, Modell, Berechnung, XML, PDF, PDF/A, Prüfregeln, CLI
+├── gui/            Oberfläche headless (Formulare, Positionstabelle, Hauptfenster, Selbsttest)
+└── integration/    Ende-zu-Ende über die CLI und externe Prüfung mit Mustang
+packaging/          PyInstaller-Spezifikation und Einstiegspunkte der EXE
+.github/workflows/  ci.yml (Prüfung) und build-exe.yml (EXE-Build und Release)
 docs/               Recherche, Plan, Bilder
 ```
 
@@ -132,5 +163,28 @@ docs/               Recherche, Plan, Bilder
 
 ```bash
 pip install -e ".[dev]"
-pytest                    # GUI-Tests laufen headless (QT_QPA_PLATFORM=offscreen)
+pytest                         # alle Tests; GUI läuft headless (QT_QPA_PLATFORM=offscreen)
+pytest tests/unit              # nur Unit-Tests
+pytest -m "not gui"            # ohne Oberfläche
+pytest --cov                   # mit Abdeckungsbericht
+ruff check .                   # Lint
+MUSTANG_JAR=/pfad/Mustang-CLI-2.26.0.jar pytest -m mustang   # externe Prüfung (Java nötig)
+```
+
+Die Suite umfasst rund 340 Tests bei etwa 94 % Zweigabdeckung. Dazu gehören tabellengesteuerte Tests für jede Prüfregel, Strukturtests des XML per XPath, viele XSD-Varianten optionaler Felder, PDF/A-Metadaten, Textinhalt des Sichtteils und GUI-Bedienabläufe.
+
+### GitHub Actions
+
+| Workflow | Auslöser | Inhalt |
+|---|---|---|
+| **CI** (`ci.yml`) | jeder Push und Pull Request | Lint (ruff), Tests auf Ubuntu mit Python 3.10–3.13 sowie auf Windows und macOS, Coverage, externe Prüfung aller Beispiel-PDFs mit Mustang/veraPDF |
+| **Build EXE** (`build-exe.yml`) | jeder Push, Tags `v*`, manuell | PyInstaller-Build für Windows (`.exe`) und Linux. Jedes Programm wird getestet: CLI erzeugt und prüft eine Rechnung, GUI-Selbsttest. Danach Upload als Artefakt. Bei Tags zusätzlich die vollständige CI und ein GitHub-Release. |
+
+### EXE lokal bauen
+
+```bash
+pip install -e ".[build]"
+pyinstaller packaging/autoferd.spec --noconfirm --clean
+dist/autoferd-cli --version
+dist/AutoFERD --selftest test.pdf   # schreibt test.pdf und test.pdf.log; Exit-Code 0 = OK
 ```
