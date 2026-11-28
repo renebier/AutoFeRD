@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None, *, gui: bool = True) -> int:
     if gui and argv[:1] == ["--selftest"]:
         from .gui import selftest
 
-        return selftest(argv[1] if len(argv) > 1 else "autoferd-selftest.pdf")
+        return selftest(argv[1] if len(argv) > 1 else "autoferd-selftest.pdf", shutdown_app=True)
     if gui and (not argv or argv[0] not in CLI_COMMANDS):
         from .gui import run
 

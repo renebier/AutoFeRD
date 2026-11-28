@@ -30,6 +30,6 @@ def test_main_selftest_dispatch(qapp, tmp_path, monkeypatch):
     from autoferd.__main__ import main
 
     seen = []
-    monkeypatch.setattr(autoferd.gui, "selftest", lambda p: seen.append(p) or 0)
+    monkeypatch.setattr(autoferd.gui, "selftest", lambda p, **kw: seen.append((p, kw)) or 0)
     assert main(["--selftest", str(tmp_path / "s.pdf")]) == 0
-    assert seen == [str(tmp_path / "s.pdf")]
+    assert seen == [(str(tmp_path / "s.pdf"), {"shutdown_app": True})]

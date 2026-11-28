@@ -22,13 +22,26 @@ def run(argv: list[str] | None = None) -> int:
     return app.exec()
 
 
-def selftest(output: str | Path) -> int:
+def _free(widget) -> None:
+    """Qt-Objekt sofort freigeben (nicht erst beim Interpreter-Ende)."""
+    import shiboken6
+    from PySide6.QtWidgets import QApplication
+
+    if shiboken6.isValid(widget):
+        shiboken6.delete(widget)
+    QApplication.processEvents()
+
+
+def selftest(output: str | Path, *, shutdown_app: bool = False) -> int:
     """Automatischer Funktionstest der kompletten Anwendung (auch der gebauten EXE).
 
     Öffnet das Hauptfenster unsichtbar, lädt eine Beispielrechnung über die
     Oberfläche, prüft sie (inkl. Schematron), erzeugt die ZUGFeRD-PDF und prüft
     diese erneut. Das Protokoll wird nach ``<output>.log`` geschrieben, weil die
     GUI-EXE unter Windows keine Konsole besitzt.
+
+    Mit ``shutdown_app`` wird die QApplication am Ende kontrolliert beendet (für den
+    Aufruf als eigener Prozess, damit das Programm sauber mit dem Ergebniscode endet).
 
     Rückgabe: 0 = OK, 1 = Prüffehler, 2 = Schematron nicht verfügbar, 3 = Ausnahme.
     """
@@ -77,13 +90,19 @@ def selftest(output: str | Path) -> int:
                     code = 0
             window._saved_json = None
             window.close()
-            app.processEvents()
+            _free(window)
     except Exception as exc:  # noqa: BLE001 – Selbsttest soll jede Ausnahme protokollieren
         import traceback
 
         log(f"Ausnahme: {exc!r}")
         log(traceback.format_exc())
         code = 3
+    if shutdown_app:
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.shutdown()
     log(f"Ergebnis: {'OK' if code == 0 else f'FEHLER (Code {code})'}")
     Path(str(output) + ".log").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
     return code

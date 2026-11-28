@@ -8,6 +8,7 @@ Aufbau:
 
 from __future__ import annotations
 
+import gc
 import os
 import shutil
 from datetime import date
@@ -86,12 +87,31 @@ def mustang_jar() -> Path:
 
 # ------------------------------------------------------------------ GUI
 
+def delete_top_level_widgets() -> None:
+    """Alle elternlosen Qt-Widgets sofort freigeben.
+
+    Ohne das gibt Python solche Widgets (oft über Referenzzyklen aus Signal-Lambdas)
+    erst beim Interpreter-Ende frei – nach der QApplication. Das führt sporadisch
+    zu einem Segmentation Fault beim Beenden des Testprozesses.
+    """
+    import shiboken6
+    from PySide6.QtWidgets import QApplication
+
+    for widget in QApplication.topLevelWidgets():
+        if shiboken6.isValid(widget) and widget.parent() is None:
+            shiboken6.delete(widget)
+    QApplication.processEvents()
+    gc.collect()
+
+
 @pytest.fixture(scope="session")
 def qapp():
     qtwidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
     app = qtwidgets.QApplication.instance() or qtwidgets.QApplication(["autoferd-tests"])
     app.setStyle("Fusion")
-    return app
+    yield app
+    delete_top_level_widgets()
+    app.shutdown()  # QApplication kontrolliert vor dem Interpreter-Ende zerstören
 
 
 @pytest.fixture
