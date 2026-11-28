@@ -1,23 +1,25 @@
-"""Summenberechnung nach EN 16931 (ohne Nachlässe/Zuschläge auf Belegebene)."""
+"""Totals calculation according to EN 16931 (incl. document-level allowances/charges)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
-from .codes import VAT_CATEGORIES
-from .model import Invoice, LineItem
+from .codes import VAT_CATEGORIES, default_exemption_reason
+from .i18n import tr
+from .model import AllowanceCharge, Invoice, LineItem
 
 CENT = Decimal("0.01")
+ZERO = Decimal("0.00")
 
 
 def q2(value: Decimal) -> Decimal:
-    """Kaufmännisch auf 2 Nachkommastellen runden."""
+    """Round half up to two decimal places (commercial rounding)."""
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def effective_rate(item: LineItem) -> Decimal | None:
-    """Steuersatz einer Position; None für Kategorie O (kein Satz zulässig)."""
+def effective_rate(item: LineItem | AllowanceCharge) -> Decimal | None:
+    """VAT rate of a line or allowance/charge; ``None`` for category O (no rate allowed)."""
     if item.vat_category == "O":
         return None
     fixed = VAT_CATEGORIES.get(item.vat_category, {}).get("rate_fixed")
@@ -25,7 +27,7 @@ def effective_rate(item: LineItem) -> Decimal | None:
 
 
 def line_net(item: LineItem) -> Decimal:
-    """Nettobetrag der Position (BT-131) = Menge × Einzelpreis, gerundet."""
+    """Line net amount (BT-131) = quantity × unit price, rounded."""
     return q2(item.quantity * item.unit_price)
 
 
@@ -33,45 +35,66 @@ def line_net(item: LineItem) -> Decimal:
 class TaxBreakdown:
     category: str
     rate: Decimal | None
-    basis: Decimal           # BT-116
-    tax: Decimal             # BT-117
-    exemption_reason: str    # BT-120
-    exemption_code: str | None  # BT-121
+    basis: Decimal               # BT-116
+    tax: Decimal                 # BT-117
+    exemption_reason: str        # BT-120
+    exemption_code: str | None   # BT-121
 
 
 @dataclass
 class Totals:
     line_nets: list[Decimal] = field(default_factory=list)
-    line_total: Decimal = Decimal("0.00")        # BT-106
-    tax_basis_total: Decimal = Decimal("0.00")   # BT-109
-    tax_total: Decimal = Decimal("0.00")         # BT-110
-    grand_total: Decimal = Decimal("0.00")       # BT-112
-    prepaid: Decimal = Decimal("0.00")           # BT-113
-    due_payable: Decimal = Decimal("0.00")       # BT-115
+    line_total: Decimal = ZERO          # BT-106
+    allowance_total: Decimal = ZERO     # BT-107
+    charge_total: Decimal = ZERO        # BT-108
+    tax_basis_total: Decimal = ZERO     # BT-109
+    tax_total: Decimal = ZERO           # BT-110
+    grand_total: Decimal = ZERO         # BT-112
+    prepaid: Decimal = ZERO             # BT-113
+    due_payable: Decimal = ZERO         # BT-115
     breakdown: list[TaxBreakdown] = field(default_factory=list)
 
 
 def exemption_reason_for(invoice: Invoice, category: str) -> str:
+    """Exemption reason (BT-120): the user's own text or the default in the invoice language."""
     custom = (invoice.exemption_reasons or {}).get(category, "").strip()
     if custom:
         return custom
-    return VAT_CATEGORIES.get(category, {}).get("default_reason", "")
+    default = default_exemption_reason(category, invoice.seller.address.country)
+    return tr(default, invoice.language) if default else ""
 
 
 def compute(invoice: Invoice) -> Totals:
     totals = Totals()
     groups: dict[tuple[str, Decimal | None], Decimal] = {}
+
+    def add(category: str, rate: Decimal | None, amount: Decimal) -> None:
+        key = (category, rate)
+        groups[key] = groups.get(key, Decimal("0")) + amount
+
     for item in invoice.items:
         net = line_net(item)
         totals.line_nets.append(net)
-        key = (item.vat_category, effective_rate(item))
-        groups[key] = groups.get(key, Decimal("0")) + net
+        add(item.vat_category, effective_rate(item), net)
+
+    allowances = Decimal("0")
+    charges = Decimal("0")
+    for ac in invoice.allowances_charges:
+        amount = q2(ac.amount)
+        if ac.is_charge:
+            charges += amount
+            add(ac.vat_category, effective_rate(ac), amount)
+        else:
+            allowances += amount
+            add(ac.vat_category, effective_rate(ac), -amount)
 
     totals.line_total = q2(sum(totals.line_nets, Decimal("0")))
-    totals.tax_basis_total = totals.line_total  # keine Belegnachlässe/-zuschläge im MVP
+    totals.allowance_total = q2(allowances)
+    totals.charge_total = q2(charges)
+    totals.tax_basis_total = totals.line_total - totals.allowance_total + totals.charge_total
 
     for (category, rate), basis in sorted(groups.items(), key=_group_sort_key):
-        tax = q2(basis * rate / Decimal("100")) if rate is not None else Decimal("0.00")
+        tax = q2(basis * rate / Decimal("100")) if rate is not None else ZERO
         meta = VAT_CATEGORIES.get(category, {})
         reason = exemption_reason_for(invoice, category) if meta.get("needs_reason") else ""
         totals.breakdown.append(
@@ -83,6 +106,13 @@ def compute(invoice: Invoice) -> Totals:
     totals.prepaid = q2(invoice.prepaid_amount or Decimal("0"))
     totals.due_payable = totals.grand_total - totals.prepaid
     return totals
+
+
+def cash_discount_amount(invoice: Invoice, totals: Totals) -> Decimal:
+    """Early payment discount (Skonto) on the amount due, 0 if none is agreed."""
+    if invoice.cash_discount_percent <= 0 or invoice.cash_discount_days <= 0:
+        return ZERO
+    return q2(totals.due_payable * invoice.cash_discount_percent / Decimal("100"))
 
 
 def _group_sort_key(entry):

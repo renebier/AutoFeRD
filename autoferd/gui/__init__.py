@@ -1,4 +1,4 @@
-"""PySide6-Oberfläche von AutoFERD."""
+"""PySide6 user interface of AutoFERD."""
 
 from __future__ import annotations
 
@@ -8,23 +8,43 @@ from pathlib import Path
 
 
 def run(argv: list[str] | None = None) -> int:
+    from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
     from .. import APP_NAME
-    from .main_window import MainWindow
+    from ..i18n import set_language
+    from .main_window import UI_LANGUAGE_KEY, MainWindow
     from .style import apply_style
 
     app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(APP_NAME)
+    # UI language: saved choice (Settings menu), otherwise AUTOFERD_LANG / system locale
+    saved = QSettings(APP_NAME, APP_NAME).value(UI_LANGUAGE_KEY, "", str)
+    set_language(saved or None)
+    _install_qt_translations(app)
     apply_style(app)
     window = MainWindow()
     window.show()
     return app.exec()
 
 
+def _install_qt_translations(app) -> None:
+    """Translate Qt's own dialogs and buttons (e.g. "Cancel") into the UI language."""
+    from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+
+    from ..i18n import get_language
+
+    if get_language() == "en":
+        return
+    translator = QTranslator(app)
+    path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if translator.load(QLocale(get_language()), "qtbase", "_", path):
+        app.installTranslator(translator)
+
+
 def _free(widget) -> None:
-    """Qt-Objekt sofort freigeben (nicht erst beim Interpreter-Ende)."""
+    """Release a Qt object immediately (not only when the interpreter exits)."""
     import shiboken6
     from PySide6.QtWidgets import QApplication
 
@@ -34,17 +54,17 @@ def _free(widget) -> None:
 
 
 def selftest(output: str | Path, *, shutdown_app: bool = False) -> int:
-    """Automatischer Funktionstest der kompletten Anwendung (auch der gebauten EXE).
+    """Automatic functional test of the complete application (also of the built EXE).
 
-    Öffnet das Hauptfenster unsichtbar, lädt eine Beispielrechnung über die
-    Oberfläche, prüft sie (inkl. Schematron), erzeugt die ZUGFeRD-PDF und prüft
-    diese erneut. Das Protokoll wird nach ``<output>.log`` geschrieben, weil die
-    GUI-EXE unter Windows keine Konsole besitzt.
+    Opens the main window invisibly, loads a sample invoice through the user
+    interface, validates it (incl. Schematron), creates the ZUGFeRD PDF and
+    validates that again. The log is written to ``<output>.log`` because the GUI
+    EXE has no console on Windows.
 
-    Mit ``shutdown_app`` wird die QApplication am Ende kontrolliert beendet (für den
-    Aufruf als eigener Prozess, damit das Programm sauber mit dem Ergebniscode endet).
+    With ``shutdown_app`` the QApplication is shut down in a controlled way at the
+    end (when running as a separate process, so that it exits with the result code).
 
-    Rückgabe: 0 = OK, 1 = Prüffehler, 2 = Schematron nicht verfügbar, 3 = Ausnahme.
+    Returns: 0 = OK, 1 = validation errors, 2 = Schematron unavailable, 3 = exception.
     """
     output = Path(output)
     log_lines: list[str] = []
@@ -69,22 +89,22 @@ def selftest(output: str | Path, *, shutdown_app: bool = False) -> int:
             from ..templates import TemplateStore
 
             window = MainWindow(settings=settings,
-                                template_store=TemplateStore(Path(tmp) / "vorlagen"))
+                                template_store=TemplateStore(Path(tmp) / "templates"))
             window._saved_json = None
             window.populate(sample_de())
             invoice = window.collect()
-            log(f"AutoFERD {__version__} Selbsttest – Rechnung {invoice.number}")
+            log(f"AutoFERD {__version__} self-test – invoice {invoice.number}")
             report = validate_invoice(invoice)
-            log(f"Prüfung Formular: {len(report.errors)} Fehler, "
-                f"Schematron={'ja' if report.schematron_checked else 'nein'}")
+            log(f"Form validation: {len(report.errors)} error(s), "
+                f"Schematron={'yes' if report.schematron_checked else 'no'}")
             if report.has_errors:
                 log(report.as_text())
                 code = 1
             else:
                 build_to_file(invoice, output)
                 pdf_report = validate_pdf(output)
-                log(f"PDF erzeugt: {output} ({output.stat().st_size} Bytes)")
-                log(f"Prüfung PDF: {len(pdf_report.errors)} Fehler")
+                log(f"PDF created: {output} ({output.stat().st_size} bytes)")
+                log(f"PDF validation: {len(pdf_report.errors)} error(s)")
                 if pdf_report.has_errors:
                     log(pdf_report.as_text())
                     code = 1
@@ -95,10 +115,10 @@ def selftest(output: str | Path, *, shutdown_app: bool = False) -> int:
             window._saved_json = None
             window.close()
             _free(window)
-    except Exception as exc:  # noqa: BLE001 – Selbsttest soll jede Ausnahme protokollieren
+    except Exception as exc:  # noqa: BLE001 – the self-test logs every exception
         import traceback
 
-        log(f"Ausnahme: {exc!r}")
+        log(f"Exception: {exc!r}")
         log(traceback.format_exc())
         code = 3
     if shutdown_app:
@@ -107,6 +127,6 @@ def selftest(output: str | Path, *, shutdown_app: bool = False) -> int:
         app = QApplication.instance()
         if app is not None:
             app.shutdown()
-    log(f"Ergebnis: {'OK' if code == 0 else f'FEHLER (Code {code})'}")
+    log(f"Result: {'OK' if code == 0 else f'FAILED (code {code})'}")
     Path(str(output) + ".log").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
     return code

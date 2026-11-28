@@ -1,9 +1,13 @@
-"""Gemeinsame Fixtures der AutoFERD-Testsuite.
+"""Shared fixtures of the AutoFERD test suite.
 
-Aufbau:
-    tests/unit/         schnelle Tests einzelner Module (ohne GUI)
-    tests/gui/          Oberfläche, headless über QT_QPA_PLATFORM=offscreen
-    tests/integration/  Ende-zu-Ende und externer Mustang-Validator
+Layout:
+    tests/unit/         fast tests of single modules (no GUI)
+    tests/gui/          user interface, headless via QT_QPA_PLATFORM=offscreen
+    tests/integration/  end-to-end tests and the external Mustang validator
+
+The UI language is fixed to English for every test (see ``_english_ui``); tests that
+check German texts switch the language explicitly or use German invoices
+(``Invoice.language == "de"``, the default of the samples).
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from autoferd.i18n import set_language
 from autoferd.model import Address, BankAccount, Invoice, LineItem, Party
 from autoferd.samples import SAMPLES, sample_de
 from autoferd.validate import schematron_available
@@ -27,32 +32,49 @@ TESTS_DIR = Path(__file__).parent
 
 
 def pytest_collection_modifyitems(config, items):
-    """Marker automatisch anhand des Verzeichnisses vergeben."""
+    """Add markers automatically based on the directory."""
     for item in items:
         parts = Path(str(item.fspath)).relative_to(TESTS_DIR).parts
         if parts[0] == "gui":
             item.add_marker(pytest.mark.gui)
 
 
-# ------------------------------------------------------------------ Isolation
+# ------------------------------------------------------------------ isolation
 
 @pytest.fixture(autouse=True)
 def _isolated_template_dir(tmp_path, monkeypatch):
-    """Tests dürfen nie echte Benutzervorlagen lesen oder schreiben."""
-    monkeypatch.setenv("AUTOFERD_VORLAGEN", str(tmp_path / "vorlagen"))
+    """Tests must never read or write the user's real templates."""
+    monkeypatch.setenv("AUTOFERD_TEMPLATES", str(tmp_path / "templates"))
+    monkeypatch.delenv("AUTOFERD_VORLAGEN", raising=False)
 
 
-# ------------------------------------------------------------------ Rechnungen
+@pytest.fixture(autouse=True)
+def _english_ui():
+    """Deterministic UI language regardless of the machine's locale."""
+    set_language("en")
+    yield
+    set_language("en")
+
+
+@pytest.fixture
+def german_ui():
+    """Switch the UI language to German for one test."""
+    set_language("de")
+    yield
+    set_language("en")
+
+
+# ------------------------------------------------------------------ invoices
 
 @pytest.fixture
 def invoice() -> Invoice:
-    """Gültige deutsche Standardrechnung (frische Kopie je Test)."""
+    """Valid German standard invoice (fresh copy per test)."""
     return sample_de()
 
 
 @pytest.fixture
 def minimal_invoice() -> Invoice:
-    """Kleinste gültige Rechnung, unabhängig von den Beispieldaten aufgebaut."""
+    """Smallest valid invoice, built independently of the sample data."""
     return Invoice(
         number="T-1",
         issue_date=date(2026, 1, 15),
@@ -66,41 +88,42 @@ def minimal_invoice() -> Invoice:
     )
 
 
-SAMPLE_IDS = ["de", "at", "reverse-charge", "kleinunternehmer", "xrechnung"]
+SAMPLE_IDS = ["de", "at", "reverse-charge", "small-business", "xrechnung", "english",
+              "direct-debit"]
 assert len(SAMPLE_IDS) == len(SAMPLES)
 
 
 @pytest.fixture(params=list(SAMPLES), ids=SAMPLE_IDS)
 def any_sample(request) -> Invoice:
-    """Parametrisiert über alle Beispielrechnungen."""
+    """Parametrised over all sample invoices."""
     return SAMPLES[request.param]()
 
 
-# ------------------------------------------------------------------ Umgebung
+# ------------------------------------------------------------------ environment
 
 needs_schematron = pytest.mark.skipif(not schematron_available(),
-                                      reason="saxonche nicht installiert")
+                                      reason="saxonche is not installed")
 
 
 @pytest.fixture(scope="session")
 def mustang_jar() -> Path:
-    """Pfad zum Mustang-CLI-JAR (Umgebungsvariable MUSTANG_JAR), sonst Test überspringen."""
+    """Path to the Mustang CLI JAR (environment variable MUSTANG_JAR), otherwise skip."""
     jar = os.environ.get("MUSTANG_JAR")
     if not jar or not Path(jar).is_file():
-        pytest.skip("MUSTANG_JAR nicht gesetzt – externer Validator nicht verfügbar")
+        pytest.skip("MUSTANG_JAR not set – external validator not available")
     if shutil.which("java") is None:
-        pytest.skip("Java nicht installiert")
+        pytest.skip("Java is not installed")
     return Path(jar)
 
 
 # ------------------------------------------------------------------ GUI
 
 def delete_top_level_widgets() -> None:
-    """Alle elternlosen Qt-Widgets sofort freigeben.
+    """Release all parentless Qt widgets immediately.
 
-    Ohne das gibt Python solche Widgets (oft über Referenzzyklen aus Signal-Lambdas)
-    erst beim Interpreter-Ende frei – nach der QApplication. Das führt sporadisch
-    zu einem Segmentation Fault beim Beenden des Testprozesses.
+    Otherwise Python frees such widgets (often kept alive by reference cycles from
+    signal lambdas) only when the interpreter exits – after the QApplication. That
+    sporadically causes a segmentation fault when the test process ends.
     """
     import shiboken6
     from PySide6.QtWidgets import QApplication
@@ -118,22 +141,22 @@ def qapp():
     from autoferd.gui.style import apply_style
 
     app = qtwidgets.QApplication.instance() or qtwidgets.QApplication(["autoferd-tests"])
-    apply_style(app)  # Tests laufen mit dem echten Erscheinungsbild
+    apply_style(app)  # tests run with the real look
     yield app
     delete_top_level_widgets()
-    app.shutdown()  # QApplication kontrolliert vor dem Interpreter-Ende zerstören
+    app.shutdown()  # destroy the QApplication in a controlled way before interpreter exit
 
 
 @pytest.fixture
 def window(qapp, tmp_path):
-    """Hauptfenster mit isolierten Einstellungen (keine Rückfragen beim Schließen)."""
+    """Main window with isolated settings (no questions when closing)."""
     from PySide6.QtCore import QSettings
 
     from autoferd.gui.main_window import MainWindow
     from autoferd.templates import TemplateStore
 
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
-    win = MainWindow(settings=settings, template_store=TemplateStore(tmp_path / "vorlagen"))
+    win = MainWindow(settings=settings, template_store=TemplateStore(tmp_path / "templates"))
     win._saved_json = None
     yield win
     win._saved_json = None

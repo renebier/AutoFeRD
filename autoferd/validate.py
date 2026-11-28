@@ -1,4 +1,4 @@
-"""Prüfung von Rechnungen: Pflichtangaben (DE/AT/XRechnung), XSD und EN-16931-Schematron."""
+"""Invoice validation: mandatory fields (DE/AT/XRechnung), XSD and EN 16931 Schematron."""
 
 from __future__ import annotations
 
@@ -16,30 +16,59 @@ from .codes import (
     EU_COUNTRIES,
     INVOICE_TYPES,
     PAYMENT_MEANS,
+    PAYMENT_MEANS_DIRECT_DEBIT,
     PAYMENT_MEANS_NEED_IBAN,
     PROFILES,
     UNITS,
     VAT_CATEGORIES,
 )
 from .design import is_valid_color
+from .i18n import tr
 from .logo import POSITIONS as LOGO_POSITIONS
 from .logo import LogoError, logo_png
-from .model import Invoice, Party
+from .model import INVOICE_LANGUAGES, Invoice, Party
 
-ERROR = "Fehler"
-WARNING = "Warnung"
+ERROR = "error"
+WARNING = "warning"
+INFO = "info"
+
+# Finding sources
+FIELDS = "fields"          # AutoFERD's own checks of the input data
+XSD = "XSD"
+SCHEMATRON = "Schematron"
+PDF = "PDF"
+
+LEVEL_LABELS = {ERROR: "Error", WARNING: "Warning", INFO: "Note"}
+SOURCE_LABELS = {FIELDS: "Mandatory fields", XSD: "XSD", SCHEMATRON: "Schematron", PDF: "PDF"}
+
+# Parser for untrusted XML: no entity expansion, no DTD loading, no network access (XXE)
+SAFE_PARSER = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True,
+                              huge_tree=False)
+
+
+def parse_xml(data: bytes) -> etree._Element:
+    """Parse XML from an untrusted source with :data:`SAFE_PARSER`."""
+    return etree.fromstring(data, parser=SAFE_PARSER)
 
 
 @dataclass
 class Finding:
-    level: str          # ERROR oder WARNING
-    code: str           # z. B. "BR-CO-26" oder "AF-12"
-    message: str
-    source: str = "Pflichtangaben"   # Pflichtangaben | XSD | Schematron | PDF
-    field: str = ""     # Hinweis für die GUI, z. B. "seller.vat_id"
+    level: str          # ERROR, WARNING or INFO
+    code: str           # e.g. "BR-CO-26" or "AF-12"
+    message: str        # already translated into the UI language
+    source: str = FIELDS
+    field: str = ""     # hint for the GUI, e.g. "seller.vat_id"
+
+    @property
+    def level_label(self) -> str:
+        return tr(LEVEL_LABELS.get(self.level, self.level))
+
+    @property
+    def source_label(self) -> str:
+        return tr(SOURCE_LABELS.get(self.source, self.source))
 
     def __str__(self) -> str:
-        return f"[{self.level}] {self.code}: {self.message}"
+        return f"[{self.level_label}] {self.code}: {self.message}"
 
 
 @dataclass
@@ -64,10 +93,10 @@ class ValidationReport:
 
     def as_text(self, errors_only: bool = False) -> str:
         items = self.errors if errors_only else self.findings
-        return "\n".join(str(f) for f in items) or "Keine Befunde."
+        return "\n".join(str(f) for f in items) or tr("No findings.")
 
 
-# ============================================================ Pflichtangaben
+# ============================================================ mandatory fields
 
 def _blank(value: str | None) -> bool:
     return not (value and value.strip())
@@ -78,6 +107,16 @@ def iban_valid(iban: str) -> bool:
     if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{10,30}", s):
         return False
     digits = "".join(str(int(c, 36)) for c in s[4:] + s[:4])
+    return int(digits) % 97 == 1
+
+
+def creditor_id_valid(value: str) -> bool:
+    """SEPA creditor identifier: country, check digits, business code, national ID (ISO 7064)."""
+    s = value.replace(" ", "").upper()
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Z0-9]{1,28}", s):
+        return False
+    # the creditor business code (positions 5–7) is not part of the check digit calculation
+    digits = "".join(str(int(c, 36)) for c in s[7:] + s[:4])
     return int(digits) % 97 == 1
 
 
@@ -99,189 +138,270 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
 
     xr = inv.profile == "XRECHNUNG"
     categories = {i.vat_category for i in inv.items}
+    categories |= {ac.vat_category for ac in inv.allowances_charges}
     s, b = inv.seller, inv.buyer
 
     if inv.profile not in PROFILES:
-        err("AF-01", f"Unbekanntes Profil „{inv.profile}“.", "profile")
+        err("AF-01", tr("Unknown profile “{value}”.", value=inv.profile), "profile")
+    if inv.language not in INVOICE_LANGUAGES:
+        warn("AF-02", tr("Unknown invoice language “{value}” – German is used.",
+                         value=inv.language), "language")
     if _blank(inv.number):
-        err("BT-1", "Rechnungsnummer fehlt.", "number")
+        err("BT-1", tr("Invoice number is missing."), "number")
     if inv.type_code not in INVOICE_TYPES:
-        err("BT-3", f"Unbekannte Rechnungsart „{inv.type_code}“.", "type_code")
+        err("BT-3", tr("Unknown invoice type “{value}”.", value=inv.type_code),
+            "type_code")
     if inv.currency != "EUR":
-        warn("BT-5", "Andere Währungen als EUR werden noch nicht vollständig unterstützt "
-             "(USt-Betrag in Buchungswährung BT-111 fehlt).", "currency")
+        warn("BT-5", tr("Currencies other than EUR are not fully supported yet "
+                        "(VAT amount in accounting currency BT-111 is missing)."), "currency")
 
-    # Parteien
-    _check_party(inv, s, "seller", "Rechnungssteller", err, warn)
-    _check_party(inv, b, "buyer", "Empfänger", err, warn)
+    # Parties
+    _check_party(s, "seller", err, warn)
+    _check_party(b, "buyer", err, warn)
 
     if _blank(s.vat_id) and _blank(s.legal_id) and _blank(s.party_id):
-        err("BR-CO-26", "Rechnungssteller braucht eine USt-IdNr., eine Registernummer "
-            "(z. B. HRB) oder eine Verkäufer-ID (z. B. Lieferantennummer beim Kunden).",
+        err("BR-CO-26", tr("The seller needs a VAT ID, a register number (e.g. HRB) or a "
+                           "seller identifier (e.g. supplier number at the customer)."),
             "seller.vat_id")
     if categories - {"O"} and _blank(s.vat_id) and _blank(s.tax_number):
-        err("BR-S-02", "USt-IdNr. oder Steuernummer des Rechnungsstellers fehlt "
-            "(Pflichtangabe nach § 14 Abs. 4 Nr. 2 UStG).", "seller.vat_id")
+        err("BR-S-02", tr("VAT ID or tax number of the seller is missing (mandatory under "
+                          "section 14(4) no. 2 UStG)."), "seller.vat_id")
 
-    for party, prefix, label in ((s, "seller", "Rechnungssteller"), (b, "buyer", "Empfänger")):
+    for party, prefix in ((s, "seller"), (b, "buyer")):
         vat = party.vat_id.replace(" ", "").upper()
         if vat:
             country = vat[:2]
             pattern = VAT_PATTERNS.get(country)
             if not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{2,13}", vat):
-                err("BR-CO-09", f"USt-IdNr. des {label}s hat kein gültiges Format.",
-                    f"{prefix}.vat_id")
+                err("BR-CO-09", tr("VAT ID {of_party} has an invalid format.",
+                                   of_party=_of_party(prefix)), f"{prefix}.vat_id")
             elif pattern and not re.fullmatch(pattern, vat):
-                warn("AF-20", f"USt-IdNr. {vat} entspricht nicht dem üblichen Format für "
-                     f"{country}.", f"{prefix}.vat_id")
+                warn("AF-20", tr("VAT ID {vat_id} does not match the usual format for "
+                                 "{country}.", vat_id=vat, country=country), f"{prefix}.vat_id")
 
-    # Positionen
+    # Invoice lines
     if not inv.items:
-        err("BG-25", "Mindestens eine Rechnungsposition ist erforderlich.", "items")
+        err("BG-25", tr("At least one invoice line is required."), "items")
     for n, item in enumerate(inv.items, start=1):
-        where = f"Position {n}"
+        where = tr("Line {n}", n=n)
+        fld = f"items.{n - 1}"
         if _blank(item.name):
-            err("BT-153", f"{where}: Bezeichnung fehlt.", f"items.{n - 1}")
+            err("BT-153", tr("{where}: name is missing.", where=where), fld)
         if item.unit not in UNITS:
-            warn("BT-130", f"{where}: Einheit „{item.unit}“ ist nicht in der Auswahlliste.",
-                 f"items.{n - 1}")
+            warn("BT-130", tr("{where}: unit “{unit}” is not in the selection list.",
+                              where=where, unit=item.unit), fld)
         if item.unit_price < 0:
-            err("BR-27", f"{where}: Der Einzelpreis darf nicht negativ sein "
-                "(für Minderungen eine negative Menge verwenden).", f"items.{n - 1}")
+            err("BR-27", tr("{where}: the unit price must not be negative (use a negative "
+                            "quantity for reductions).", where=where), fld)
         if item.quantity == 0:
-            warn("BT-129", f"{where}: Menge ist 0.", f"items.{n - 1}")
+            warn("BT-129", tr("{where}: quantity is 0.", where=where), fld)
         if item.vat_category not in VAT_CATEGORIES:
-            err("BT-151", f"{where}: Unbekannte USt-Kategorie „{item.vat_category}“.",
-                f"items.{n - 1}")
+            err("BT-151", tr("{where}: unknown VAT category “{category}”.",
+                             where=where, category=item.vat_category), fld)
         elif item.vat_category == "S" and item.vat_rate <= 0:
-            err("BR-S-05", f"{where}: Bei Kategorie S muss der Steuersatz größer als 0 sein.",
-                f"items.{n - 1}")
+            err("BR-S-05", tr("{where}: category S requires a VAT rate greater than 0.",
+                              where=where), fld)
 
-    # Kategorie-spezifische Regeln
+    # Document-level allowances and charges (BG-20 / BG-21)
+    line_categories = {i.vat_category for i in inv.items}
+    for n, ac in enumerate(inv.allowances_charges, start=1):
+        where = tr("Charge {n}", n=n) if ac.is_charge else tr("Allowance {n}", n=n)
+        fld = f"allowances_charges.{n - 1}"
+        if ac.amount <= 0:
+            err("BR-31" if not ac.is_charge else "BR-36",
+                tr("{where}: the amount must be greater than 0.", where=where), fld)
+        if _blank(ac.reason):
+            err("BR-33" if not ac.is_charge else "BR-38",
+                tr("{where}: a reason is required.", where=where), fld)
+        if ac.vat_category not in VAT_CATEGORIES:
+            err("BR-32" if not ac.is_charge else "BR-37",
+                tr("{where}: unknown VAT category “{category}”.",
+                   where=where, category=ac.vat_category), fld)
+        elif ac.vat_category == "S" and ac.vat_rate <= 0:
+            err("BR-S-06" if not ac.is_charge else "BR-S-07",
+                tr("{where}: category S requires a VAT rate greater than 0.", where=where), fld)
+        elif ac.vat_category not in line_categories:
+            warn("AF-70", tr("{where}: VAT category {category} does not occur in any invoice "
+                             "line.", where=where, category=ac.vat_category), fld)
+    if totals.tax_basis_total < 0 and inv.type_code == "380":
+        warn("AF-71", tr("The net total is negative – consider issuing a credit note instead."),
+             "allowances_charges")
+
+    # Category-specific rules
     if "AE" in categories:
         if _blank(s.vat_id):
-            err("BR-AE-02", "Reverse Charge: USt-IdNr. des Rechnungsstellers fehlt.",
+            err("BR-AE-02", tr("Reverse charge: VAT ID of the seller is missing."),
                 "seller.vat_id")
         if _blank(b.vat_id):
-            err("BR-AE-02", "Reverse Charge: USt-IdNr. des Empfängers fehlt.", "buyer.vat_id")
+            err("BR-AE-02", tr("Reverse charge: VAT ID of the buyer is missing."),
+                "buyer.vat_id")
         if s.address.country == b.address.country:
-            warn("AF-30", "Reverse Charge im Inland gilt nur in Sonderfällen "
-                 "(z. B. § 13b UStG). Bitte prüfen.", "items")
+            warn("AF-30", tr("Domestic reverse charge applies only in special cases "
+                             "(e.g. section 13b UStG). Please check."), "items")
     if "K" in categories:
         if _blank(s.vat_id) or _blank(b.vat_id):
-            err("BR-IC-02", "Innergemeinschaftliche Lieferung: USt-IdNr. beider Parteien "
-                "erforderlich.", "buyer.vat_id")
+            err("BR-IC-02", tr("Intra-community supply: VAT IDs of both parties are "
+                               "required."), "buyer.vat_id")
         if not inv.delivery_date and not (inv.period_start and inv.period_end):
-            err("BR-IC-11", "Innergemeinschaftliche Lieferung: Lieferdatum oder "
-                "Leistungszeitraum erforderlich.", "delivery_date")
+            err("BR-IC-11", tr("Intra-community supply: delivery date or billing period is "
+                               "required."), "delivery_date")
         if b.address.country == s.address.country or b.address.country not in EU_COUNTRIES:
-            warn("AF-31", "Innergemeinschaftliche Lieferung setzt einen Empfänger in einem "
-                 "anderen EU-Mitgliedstaat voraus.", "buyer.address.country")
+            warn("AF-31", tr("An intra-community supply requires a buyer in another EU "
+                             "member state."), "buyer.address.country")
     if "G" in categories and _blank(s.vat_id):
-        err("BR-G-02", "Ausfuhrlieferung: USt-IdNr. des Rechnungsstellers fehlt.",
-            "seller.vat_id")
+        err("BR-G-02", tr("Export: VAT ID of the seller is missing."), "seller.vat_id")
     if "O" in categories:
         if categories != {"O"}:
-            err("BR-O-11", "Kategorie O (nicht steuerbar) darf nicht mit anderen "
-                "USt-Kategorien in einer Rechnung kombiniert werden.", "items")
+            err("BR-O-11", tr("Category O (not subject to VAT) must not be combined with "
+                              "other VAT categories in one invoice."), "items")
         if not _blank(s.vat_id) or not _blank(b.vat_id):
-            warn("BR-O-02", "Bei Kategorie O werden die USt-IdNrn. nicht ins XML übernommen "
-                 "(Regel BR-O-02).", "items")
+            warn("BR-O-02", tr("With category O the VAT IDs are not written to the XML "
+                               "(rule BR-O-02)."), "items")
 
-    # Leistungszeitpunkt (§ 14 Abs. 4 Nr. 6 UStG)
+    # Date of supply (section 14(4) no. 6 UStG)
     if inv.period_start or inv.period_end:
         if not (inv.period_start and inv.period_end):
-            err("BG-14", "Leistungszeitraum braucht Beginn und Ende.", "period_start")
+            err("BG-14", tr("The billing period needs a start and an end."), "period_start")
         elif inv.period_start > inv.period_end:
-            err("BR-29", "Leistungszeitraum: Beginn liegt nach dem Ende.", "period_start")
+            err("BR-29", tr("Billing period: the start is after the end."), "period_start")
     if not inv.delivery_date and not (inv.period_start and inv.period_end):
-        warn("BT-72", "Weder Leistungsdatum noch Leistungszeitraum angegeben "
-             "(Pflichtangabe nach § 14 Abs. 4 Nr. 6 UStG bzw. § 11 UStG 1994).", "delivery_date")
+        warn("BT-72", tr("Neither a delivery date nor a billing period is given (mandatory "
+                         "under section 14(4) no. 6 UStG and section 11 UStG 1994)."),
+             "delivery_date")
 
-    # Zahlung
+    # Deliver-to party (BG-13)
+    if not inv.ship_to.is_empty:
+        a = inv.ship_to.address
+        if _blank(a.country) or len(a.country) != 2:
+            err("BR-57", tr("Delivery address: country is missing."), "ship_to.address.country")
+        if _blank(a.city) or _blank(a.postcode):
+            warn("AF-80", tr("Delivery address: postcode or city is missing."),
+                 "ship_to.address.city")
+
+    # Payment
     if totals.due_payable > 0 and not inv.due_date and _blank(inv.payment_terms):
-        err("BR-CO-25", "Fälligkeitsdatum oder Zahlungsbedingungen angeben.", "due_date")
+        err("BR-CO-25", tr("Specify a due date or payment terms."), "due_date")
     if inv.due_date and inv.due_date < inv.issue_date:
-        warn("AF-40", "Fälligkeitsdatum liegt vor dem Rechnungsdatum.", "due_date")
+        warn("AF-40", tr("The due date is before the invoice date."), "due_date")
     if inv.payment_means not in PAYMENT_MEANS:
-        err("BT-81", f"Unbekannte Zahlungsart „{inv.payment_means}“.", "payment_means")
+        err("BT-81", tr("Unknown payment means “{value}”.", value=inv.payment_means),
+            "payment_means")
     if inv.payment_means in PAYMENT_MEANS_NEED_IBAN:
         if _blank(inv.bank.iban):
-            err("BR-50", "Für Überweisungen ist eine IBAN erforderlich.", "bank.iban")
+            err("BR-50", tr("An IBAN is required for credit transfers."), "bank.iban")
         elif not iban_valid(inv.bank.iban):
-            err("BT-84", "Die IBAN ist ungültig (Prüfziffer).", "bank.iban")
+            err("BT-84", tr("The IBAN is invalid (check digits)."), "bank.iban")
+    if inv.payment_means in PAYMENT_MEANS_DIRECT_DEBIT:
+        if _blank(inv.mandate_reference):
+            err("BT-89", tr("SEPA direct debit: mandate reference is missing."),
+                "mandate_reference")
+        if _blank(inv.creditor_id):
+            err("BT-90", tr("SEPA direct debit: creditor identifier is missing."),
+                "creditor_id")
+        elif not creditor_id_valid(inv.creditor_id):
+            warn("BT-90", tr("SEPA direct debit: the creditor identifier looks invalid."),
+                 "creditor_id")
+        if _blank(inv.debtor_iban):
+            err("BT-91", tr("SEPA direct debit: IBAN of the account to be debited is missing."),
+                "debtor_iban")
+        elif not iban_valid(inv.debtor_iban):
+            err("BT-91", tr("SEPA direct debit: the IBAN of the account to be debited is "
+                            "invalid (check digits)."), "debtor_iban")
     if totals.prepaid > totals.grand_total:
-        warn("AF-41", "Bereits gezahlter Betrag ist höher als der Gesamtbetrag.",
+        warn("AF-41", tr("The amount already paid is higher than the invoice total."),
              "prepaid_amount")
+    if inv.cash_discount_percent or inv.cash_discount_days:
+        if not (Decimal("0") < inv.cash_discount_percent < Decimal("100")):
+            err("AF-42", tr("Early payment discount: the percentage must be between 0 and 100."),
+                "cash_discount_percent")
+        if inv.cash_discount_days <= 0:
+            err("AF-43", tr("Early payment discount: the number of days must be greater "
+                            "than 0."), "cash_discount_days")
 
-    # Rechnungsarten
+    # Invoice types
     if inv.type_code in ("381", "384") and _blank(inv.preceding_invoice):
-        warn("BT-25", "Bei Gutschrift/Korrektur sollte die ursprüngliche Rechnungsnummer "
-             "angegeben werden.", "preceding_invoice")
+        warn("BT-25", tr("Credit notes and corrections should reference the original invoice "
+                         "number."), "preceding_invoice")
 
-    # Österreich (§ 11 UStG 1994)
+    # Austria (section 11 UStG 1994)
     if s.address.country == "AT":
         if totals.grand_total > Decimal("400") and _blank(s.vat_id):
-            err("AT-11-i", "Österreich: UID des Rechnungsstellers ist bei Rechnungen über "
-                "400 € Pflicht (§ 11 Abs. 1 Z 3 lit. i UStG 1994).", "seller.vat_id")
+            # The law requires the UID "issued to the entrepreneur"; small businesses
+            # (category E only) usually have none, so this is only a warning for them.
+            report = warn if categories == {"E"} else err
+            report("AT-11-i", tr("Austria: the seller's VAT ID (UID) is mandatory for invoices "
+                                 "above EUR 400 (section 11(1) no. 3 lit. i UStG 1994)."),
+                   "seller.vat_id")
         if totals.grand_total > Decimal("10000") and _blank(b.vat_id):
-            err("AT-11-j", "Österreich: Bei Rechnungen über 10.000 € (brutto) ist die UID des "
-                "Empfängers anzugeben (§ 11 Abs. 1 Z 3 lit. j UStG 1994).", "buyer.vat_id")
+            err("AT-11-j", tr("Austria: invoices above EUR 10,000 (gross) must state the "
+                              "buyer's VAT ID (section 11(1) no. 3 lit. j UStG 1994)."),
+                "buyer.vat_id")
 
-    # Logo (nur Sichtteil)
+    # Logo (visual invoice only)
     if inv.logo.present:
         try:
             logo_png(inv.logo)
         except LogoError as exc:
-            warn("AF-50", f"Logo kann nicht verwendet werden und wird weggelassen: {exc}",
+            warn("AF-50", tr("The logo cannot be used and is left out: {error}", error=exc),
                  "logo")
         if inv.logo.position not in LOGO_POSITIONS:
-            warn("AF-51", f"Unbekannte Logo-Position „{inv.logo.position}“ – das Logo wird "
-                 "rechts platziert.", "logo")
+            warn("AF-51", tr("Unknown logo position “{value}” – the logo is placed "
+                             "on the right.", value=inv.logo.position), "logo")
 
-    # Gestaltung (nur Sichtteil)
+    # Design (visual invoice only)
     if not is_valid_color(inv.design.accent_color):
-        warn("AF-60", f"Akzentfarbe „{inv.design.accent_color}“ ist kein Farbwert im Format "
-             "#RRGGBB – es wird die Standardfarbe verwendet.", "design.accent_color")
+        warn("AF-60", tr("Accent colour “{value}” is not a colour in the format "
+                         "#RRGGBB – the default colour is used.",
+                         value=inv.design.accent_color), "design.accent_color")
 
-    # XRechnung (BR-DE-Regeln der KoSIT)
+    # XRechnung (BR-DE rules of KoSIT)
     if xr:
         if _blank(inv.buyer_reference):
-            err("BR-DE-15", "XRechnung: Käuferreferenz / Leitweg-ID (BT-10) fehlt.",
+            err("BR-DE-15", tr("XRechnung: buyer reference / Leitweg-ID (BT-10) is missing."),
                 "buyer_reference")
         if _blank(s.contact_name):
-            err("BR-DE-5", "XRechnung: Ansprechpartner des Rechnungsstellers fehlt.",
+            err("BR-DE-5", tr("XRechnung: contact person of the seller is missing."),
                 "seller.contact_name")
         if _blank(s.phone):
-            err("BR-DE-6", "XRechnung: Telefonnummer des Rechnungsstellers fehlt.",
+            err("BR-DE-6", tr("XRechnung: telephone number of the seller is missing."),
                 "seller.phone")
         if _blank(s.email):
-            err("BR-DE-7", "XRechnung: E-Mail des Rechnungsstellers fehlt.", "seller.email")
+            err("BR-DE-7", tr("XRechnung: e-mail address of the seller is missing."),
+                "seller.email")
         if _blank(b.email):
-            err("BT-49", "XRechnung: Elektronische Adresse (E-Mail) des Empfängers fehlt.",
+            err("BT-49", tr("XRechnung: electronic address (e-mail) of the buyer is missing."),
                 "buyer.email")
     return out
 
 
-def _check_party(inv: Invoice, p: Party, prefix: str, label: str, err, warn) -> None:
+def _of_party(prefix: str) -> str:
+    return tr("of the seller") if prefix == "seller" else tr("of the buyer")
+
+
+def _check_party(p: Party, prefix: str, err, warn) -> None:
+    of_party = _of_party(prefix)
+    seller = prefix == "seller"
     if _blank(p.name):
-        err("BT-27" if prefix == "seller" else "BT-44", f"Name des {label}s fehlt.",
+        err("BT-27" if seller else "BT-44", tr("Name {of_party} is missing.", of_party=of_party),
             f"{prefix}.name")
     a = p.address
     if _blank(a.line1):
-        err("AF-10", f"Straße/Anschrift des {label}s fehlt (vollständige Anschrift ist "
-            "Pflichtangabe).", f"{prefix}.address.line1")
+        err("AF-10", tr("Street address {of_party} is missing (the full address is "
+                        "mandatory).", of_party=of_party), f"{prefix}.address.line1")
     if _blank(a.postcode):
-        err("BR-DE-4" if prefix == "seller" else "BR-DE-9", f"PLZ des {label}s fehlt.",
+        err("BR-DE-4" if seller else "BR-DE-9",
+            tr("Postcode {of_party} is missing.", of_party=of_party),
             f"{prefix}.address.postcode")
     if _blank(a.city):
-        err("BR-DE-3" if prefix == "seller" else "BR-DE-8", f"Ort des {label}s fehlt.",
-            f"{prefix}.address.city")
+        err("BR-DE-3" if seller else "BR-DE-8",
+            tr("City {of_party} is missing.", of_party=of_party), f"{prefix}.address.city")
     if _blank(a.country) or len(a.country) != 2:
-        err("BT-40" if prefix == "seller" else "BT-55", f"Land des {label}s fehlt.",
+        err("BT-40" if seller else "BT-55",
+            tr("Country {of_party} is missing.", of_party=of_party),
             f"{prefix}.address.country")
     if p.email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", p.email.strip()):
-        warn("AF-11", f"E-Mail-Adresse des {label}s sieht ungültig aus.", f"{prefix}.email")
+        warn("AF-11", tr("E-mail address {of_party} looks invalid.", of_party=of_party),
+             f"{prefix}.email")
 
 
 # ============================================================ XSD / Schematron
@@ -292,30 +412,40 @@ def _facturx_dir() -> str:
     return os.path.join(os.path.dirname(facturx.__file__), "xsd_and_schematron", "facturx-en16931")
 
 
+_XSD_LOCK = threading.Lock()
 _XSD_CACHE: etree.XMLSchema | None = None
 
 
-def check_xsd(xml: bytes) -> list[Finding]:
+def _xsd() -> etree.XMLSchema:
     global _XSD_CACHE
-    if _XSD_CACHE is None:
-        xsd_path = os.path.join(_facturx_dir(), "Factur-X_EN16931.xsd")
-        _XSD_CACHE = etree.XMLSchema(etree.parse(xsd_path))
+    with _XSD_LOCK:
+        if _XSD_CACHE is None:
+            xsd_path = os.path.join(_facturx_dir(), "Factur-X_EN16931.xsd")
+            _XSD_CACHE = etree.XMLSchema(etree.parse(xsd_path))
+        return _XSD_CACHE
+
+
+def check_xsd(xml: bytes) -> list[Finding]:
     try:
-        doc = etree.fromstring(xml)
+        doc = parse_xml(xml)
     except etree.XMLSyntaxError as exc:
-        return [Finding(ERROR, "XML", f"XML nicht wohlgeformt: {exc}", source="XSD")]
-    if _XSD_CACHE.validate(doc):
-        return []
-    return [Finding(ERROR, "XSD", f"Zeile {e.line}: {e.message}", source="XSD")
-            for e in _XSD_CACHE.error_log]
+        return [Finding(ERROR, "XML", tr("XML is not well-formed: {error}", error=exc),
+                        source=XSD)]
+    schema = _xsd()
+    with _XSD_LOCK:  # XMLSchema objects are not thread-safe (shared error log)
+        if schema.validate(doc):
+            return []
+        errors = list(schema.error_log)
+    return [Finding(ERROR, "XSD", tr("Line {line}: {message}", line=e.line, message=e.message),
+                    source=XSD) for e in errors]
 
 
 _SAXON_LOCK = threading.Lock()
 _SAXON: dict = {}
 
-# Regeln, die bei bestimmten Profilen nicht anwendbar sind bzw. durch das XSD erzwungen werden
+# Rules that do not apply to certain profiles
 _IGNORED = {
-    # Guideline-ID der XRechnung ist im Factur-X-Schematron unbekannt
+    # the XRechnung guideline ID is unknown to the Factur-X Schematron
     "XRECHNUNG": {"FX-SCH-A-000556"},
 }
 
@@ -329,11 +459,13 @@ def schematron_available() -> bool:
 
 
 def check_schematron(xml: bytes, profile: str = "EN16931") -> list[Finding] | None:
-    """EN-16931-/Factur-X-Schematron. Gibt None zurück, wenn saxonche fehlt."""
+    """EN 16931 / Factur-X Schematron. Returns ``None`` if saxonche is not installed."""
     if not schematron_available():
         return None
     from saxonche import PySaxonProcessor
 
+    # Reject DTDs/entities before handing the document to Saxon
+    parse_xml(xml)
     with _SAXON_LOCK:
         if "exe" not in _SAXON:
             proc = PySaxonProcessor(license=False)
@@ -348,17 +480,21 @@ def check_schematron(xml: bytes, profile: str = "EN16931") -> list[Finding] | No
     ns = {"svrl": "http://purl.oclc.org/dsdl/svrl"}
     findings = []
     ignored = _IGNORED.get(profile, set())
-    for fa in etree.fromstring(svrl.encode("utf-8")).findall(".//svrl:failed-assert", ns):
+    for fa in parse_xml(svrl.encode("utf-8")).findall(".//svrl:failed-assert", ns):
         rule = fa.get("id") or "?"
         if rule in ignored:
             continue
         text = " ".join((fa.findtext("svrl:text", namespaces=ns) or "").split())
         level = WARNING if (fa.get("flag") or "").lower() in ("warning", "information") else ERROR
-        findings.append(Finding(level, rule, text, source="Schematron"))
+        findings.append(Finding(level, rule, text, source=SCHEMATRON))
     return findings
 
 
-# ============================================================ Gesamtprüfung
+def _has_doctype(xml: bytes) -> bool:
+    return b"<!DOCTYPE" in xml[:4096].upper()
+
+
+# ============================================================ full validation
 
 def validate_invoice(inv: Invoice, *, xml: bytes | None = None,
                      schematron: bool = True) -> ValidationReport:
@@ -375,31 +511,38 @@ def validate_invoice(inv: Invoice, *, xml: bytes | None = None,
             sch = check_schematron(xml, inv.profile)
             if sch is None:
                 report.findings.append(Finding(
-                    WARNING, "SCH", "Schematron-Prüfung übersprungen (Paket „saxonche“ nicht "
-                    "installiert).", source="Schematron"))
+                    WARNING, "SCH", tr("Schematron validation skipped (package “saxonche” "
+                                       "is not installed)."), source=SCHEMATRON))
             else:
                 report.schematron_checked = True
-                # Regeln, die bereits mit deutscher Meldung erkannt wurden, nicht doppelt zeigen
+                # do not repeat rules that AutoFERD already reported with its own message
                 own_codes = {f.code for f in own}
                 report.extend(f for f in sch if f.code not in own_codes)
     return report
 
 
 def validate_pdf(path: str | Path) -> ValidationReport:
-    """Prüft eine vorhandene ZUGFeRD-PDF: eingebettetes XML, XMP, XSD, Schematron."""
+    """Validate an existing ZUGFeRD PDF: embedded XML, XMP, XSD, Schematron."""
     import facturx
     import pikepdf
 
     report = ValidationReport()
+
+    def add(level: str, code: str, message: str) -> None:
+        report.findings.append(Finding(level, code, message, source=PDF))
+
     data = Path(path).read_bytes()
     try:
         filename, xml = facturx.get_xml_from_pdf(data, check_xsd=False)
-    except Exception as exc:  # noqa: BLE001 – Bibliothek wirft unterschiedliche Typen
-        report.findings.append(Finding(ERROR, "PDF", f"Kein ZUGFeRD-XML gefunden: {exc}",
-                                       source="PDF"))
+    except Exception as exc:  # noqa: BLE001 – the library raises various exception types
+        add(ERROR, "PDF", tr("No ZUGFeRD XML found: {error}", error=exc))
         return report
     if not xml:
-        report.findings.append(Finding(ERROR, "PDF", "Kein ZUGFeRD-XML eingebettet.", source="PDF"))
+        add(ERROR, "PDF", tr("No ZUGFeRD XML is embedded."))
+        return report
+    if _has_doctype(xml):
+        add(ERROR, "XML", tr("The embedded XML contains a DOCTYPE declaration, which is not "
+                             "allowed."))
         return report
 
     with pikepdf.open(path) as pdf:
@@ -407,23 +550,26 @@ def validate_pdf(path: str | Path) -> ValidationReport:
         part = meta.get("pdfaid:part")
         level = meta.get("{urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#}ConformanceLevel")
         if part != "3":
-            report.findings.append(Finding(ERROR, "PDF/A", f"PDF ist nicht als PDF/A-3 "
-                                           f"gekennzeichnet (pdfaid:part={part}).", source="PDF"))
+            add(ERROR, "PDF/A", tr("The PDF is not marked as PDF/A-3 (pdfaid:part={part}).",
+                                   part=part))
         if not level:
-            report.findings.append(Finding(ERROR, "XMP", "Factur-X-Metadaten (fx:ConformanceLevel) "
-                                           "fehlen.", source="PDF"))
+            add(ERROR, "XMP", tr("Factur-X metadata (fx:ConformanceLevel) is missing."))
 
-    guideline = etree.fromstring(xml).findtext(
-        ".//{*}GuidelineSpecifiedDocumentContextParameter/{*}ID") or ""
+    try:
+        tree = parse_xml(xml)
+    except etree.XMLSyntaxError as exc:
+        add(ERROR, "XML", tr("XML is not well-formed: {error}", error=exc))
+        return report
+    guideline = tree.findtext(".//{*}GuidelineSpecifiedDocumentContextParameter/{*}ID") or ""
     profile = next((k for k, v in PROFILES.items() if v["guideline"] == guideline), None)
     if profile is None:
-        report.findings.append(Finding(WARNING, "BT-24", f"Profil „{guideline}“ wird von AutoFERD "
-                                       "nur eingeschränkt geprüft.", source="PDF"))
+        add(WARNING, "BT-24", tr("Profile “{value}” is only partially checked by "
+                                 "AutoFERD.", value=guideline))
         profile = "EN16931"
     expected = PROFILES[profile]["filename"]
     if filename != expected:
-        report.findings.append(Finding(WARNING, "PDF", f"Eingebettete Datei heißt „{filename}“, "
-                                       f"erwartet „{expected}“.", source="PDF"))
+        add(WARNING, "PDF", tr("The embedded file is called “{name}”, expected "
+                               "“{expected}”.", name=filename, expected=expected))
     report.extend(check_xsd(xml))
     sch = check_schematron(xml, profile)
     if sch is not None:

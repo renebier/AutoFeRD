@@ -1,4 +1,4 @@
-"""Vorlagen und Gestaltung in der Oberfläche."""
+"""Templates and design in the user interface (German UI)."""
 
 import json
 
@@ -14,12 +14,12 @@ def store(window):
     return window.template_store
 
 
-# ------------------------------------------------------------------ Gestaltung
+# ------------------------------------------------------------------ design
 def test_design_form_roundtrip(qapp):
     from autoferd.gui.widgets import DesignForm
 
     form = DesignForm()
-    design = Design("#00707A", "Hallo {kunde}", "Gruß\n{ansprechpartner}", "Fußzeile")
+    design = Design("#00707A", "Hallo {customer}", "Gruß\n{contact}", "Fußzeile")
     form.set_value(design)
     assert form.value() == design
 
@@ -56,37 +56,37 @@ def test_window_design_tab(window):
     inv.design = Design("#1B7A2F", "Einleitung", "Schluss", "Fuß")
     window.populate(inv)
     assert window.collect().design == inv.design
-    window.design_form.color_edit.setText("falsch")
+    window.design_form.color_edit.setText("wrong")
     report = window.run_check()
     item = next(window.findings.topLevelItem(i)
                 for i in range(window.findings.topLevelItemCount())
                 if window.findings.topLevelItem(i).text(1) == "AF-60")
     window._goto_finding(item)
     assert window.tabs.currentIndex() == TAB_DESIGN
-    assert not report.has_errors  # nur Warnung
+    assert not report.has_errors  # warning only
 
 
-# ------------------------------------------------------------------ Vorlagen
+# ------------------------------------------------------------------ templates
 def test_legacy_template_migrated(qapp, tmp_path):
     from PySide6.QtCore import QSettings
 
     from autoferd.gui.main_window import MainWindow
-    from autoferd.templates import LEGACY_NAME, TemplateStore
+    from autoferd.templates import TemplateStore
 
     inv = sample_at().to_dict()
-    settings = QSettings(str(tmp_path / "alt.ini"), QSettings.Format.IniFormat)
+    settings = QSettings(str(tmp_path / "old.ini"), QSettings.Format.IniFormat)
     settings.setValue("template", json.dumps({"seller": inv["seller"], "bank": inv["bank"]}))
-    store = TemplateStore(tmp_path / "v")
+    store = TemplateStore(tmp_path / "t")
     win = MainWindow(settings=settings, template_store=store)
     win._saved_json = None
-    assert store.default_name() == LEGACY_NAME and not settings.contains("template")
-    assert win.seller_form.value() == sample_at().seller  # neue Rechnung schon vorbefüllt
+    assert store.default_name() == "Standard-Absender" and not settings.contains("template")
+    assert win.seller_form.value() == sample_at().seller  # new invoice already pre-filled
 
 
 def test_new_invoice_uses_default_template(window, store):
     inv = sample_at()
     inv.design.accent_color = "#C8641E"
-    store.save(create_template(inv, "AT", ["absender", "zahlung", "gestaltung"]))
+    store.save(create_template(inv, "AT", ["seller", "payment", "design"]))
     store.set_default("AT")
     window.new_invoice(confirm=False)
     got = window.collect(strict=False)
@@ -111,14 +111,14 @@ def test_new_from_missing_template_warns(window, monkeypatch):
 
     seen = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: seen.append(a[2]))
-    assert not window.new_from_template("gibt es nicht")
+    assert not window.new_from_template("does not exist")
     assert "nicht gefunden" in seen[0]
 
 
 def test_apply_template_to_current(window, store):
     inv = sample_at()
     inv.design = Design("#5B3A8C", "Hallo", "", "")
-    store.save(create_template(inv, "Design", ["gestaltung"]))
+    store.save(create_template(inv, "Design", ["design"]))
     window.populate(sample_de())
     assert window.apply_template_to_current("Design")
     got = window.collect()
@@ -129,15 +129,15 @@ def test_apply_template_to_current(window, store):
 def test_save_dialog(window, store, monkeypatch):
     from autoferd.gui.templates_dialog import SaveTemplateDialog
 
-    dlg = SaveTemplateDialog(window, store, sample_de(), parts=("absender", "gestaltung"))
-    assert dlg.selected_parts() == ["absender", "gestaltung"]
-    assert dlg.make_default.isChecked()  # erste Vorlage wird Standard
+    dlg = SaveTemplateDialog(window, store, sample_de(), parts=("seller", "design"))
+    assert dlg.selected_parts() == ["seller", "design"]
+    assert dlg.make_default.isChecked()  # the first template becomes the default
     dlg.name.setCurrentText("Muster")
-    dlg.description.setText("Beschreibung")
-    dlg.part_checks["zahlung"].setChecked(True)
+    dlg.description.setText("Description")
+    dlg.part_checks["payment"].setChecked(True)
     dlg.accept()
-    assert dlg.saved is not None and store.load("Muster").parts == ["absender", "zahlung",
-                                                                     "gestaltung"]
+    assert dlg.saved is not None and store.load("Muster").parts == ["seller", "payment",
+                                                                     "design"]
     assert store.default_name() == "Muster"
 
 
@@ -150,15 +150,15 @@ def test_save_dialog_validation_and_overwrite(window, store, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: answers.pop(0))
     dlg = SaveTemplateDialog(window, store, sample_de())
-    dlg.accept()  # ohne Namen
+    dlg.accept()  # without a name
     assert warnings and dlg.saved is None
-    store.save(create_template(sample_de(), "Doppelt", ["absender"]))
+    store.save(create_template(sample_de(), "Doppelt", ["seller"]))
     dlg.name.setCurrentText("Doppelt")
-    dlg.accept()  # „Nein“ beim Überschreiben
+    dlg.accept()  # "No" when asked to overwrite
     assert dlg.saved is None
-    dlg.accept()  # „Ja“
+    dlg.accept()  # "Yes"
     assert dlg.saved is not None and store.load("Doppelt").parts == list(
-        p for p in PARTS if p in ("absender", "zahlung", "gestaltung"))
+        p for p in PARTS if p in ("seller", "payment", "design"))
 
 
 def test_save_as_template_from_window(window, store, monkeypatch):
@@ -170,7 +170,7 @@ def test_save_as_template_from_window(window, store, monkeypatch):
 
     monkeypatch.setattr(main_window.SaveTemplateDialog, "exec", fake_exec)
     window.populate(sample_at())
-    tpl = window.save_as_template(("absender",))
+    tpl = window.save_as_template(("seller",))
     assert tpl is not None and store.load("Aus Fenster").data["seller"]["name"] == \
         "Alpen Consulting GmbH"
 
@@ -180,8 +180,8 @@ def test_manager_dialog_actions(window, store, monkeypatch, tmp_path):
 
     from autoferd.gui.templates_dialog import TemplateManagerDialog
 
-    store.save(create_template(sample_de(), "B-Vorlage", ["absender"]))
-    store.save(create_template(sample_at(), "A-Vorlage", ["absender", "positionen"],
+    store.save(create_template(sample_de(), "B-Vorlage", ["seller"]))
+    store.save(create_template(sample_at(), "A-Vorlage", ["seller", "items"],
                                "Beschreibung A"))
     dlg = TemplateManagerDialog(window, store)
     assert dlg.tree.topLevelItemCount() == 2 and dlg.selected_name() == "A-Vorlage"
@@ -195,7 +195,7 @@ def test_manager_dialog_actions(window, store, monkeypatch, tmp_path):
     dlg.rename()
     assert "Neu-Vorlage" in store.names() and store.default_name() == "Neu-Vorlage"
 
-    target = tmp_path / "export.vorlage.json"
+    target = tmp_path / "export.template.json"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
     dlg.export_file()
     assert target.exists()
@@ -207,7 +207,7 @@ def test_manager_dialog_actions(window, store, monkeypatch, tmp_path):
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(target), ""))
     dlg.import_file()
     assert "Neu-Vorlage" in store.names()
-    dlg.import_file()  # existiert bereits → Rückfrage „Ja“ ersetzt
+    dlg.import_file()  # already exists → answering "Yes" replaces it
     assert store.names().count("Neu-Vorlage") == 1
 
     dlg.select("B-Vorlage")
@@ -226,7 +226,7 @@ def test_manager_import_invalid(window, store, monkeypatch, tmp_path):
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(bad), ""))
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
     dlg = TemplateManagerDialog(window, store)
-    assert not dlg.empty_hint.isHidden()  # leere Liste mit Hinweis
+    assert not dlg.empty_hint.isHidden()  # empty list with a hint
     dlg.import_file()
     assert warnings and "keine AutoFERD-Vorlage" in warnings[0]
 
@@ -234,7 +234,7 @@ def test_manager_import_invalid(window, store, monkeypatch, tmp_path):
 def test_manage_templates_flow(window, store, monkeypatch):
     from autoferd.gui import main_window
 
-    store.save(create_template(sample_at(), "Projekt", ["absender", "empfaenger"]))
+    store.save(create_template(sample_at(), "Projekt", ["seller", "buyer"]))
 
     def fake_exec(self):
         self.select("Projekt")
@@ -243,3 +243,20 @@ def test_manage_templates_flow(window, store, monkeypatch):
     monkeypatch.setattr(main_window.TemplateManagerDialog, "exec", fake_exec)
     window.manage_templates()
     assert window.collect(strict=False).buyer == sample_at().buyer
+
+
+def test_save_dialog_accepts_legacy_part_names(window, store):
+    from autoferd.gui.templates_dialog import SaveTemplateDialog
+
+    dlg = SaveTemplateDialog(window, store, sample_de(), parts=("absender", "gestaltung"))
+    assert dlg.selected_parts() == ["seller", "design"]
+
+
+def test_manager_details_escape_html(window, store):
+    from autoferd.gui.templates_dialog import TemplateManagerDialog
+
+    store.save(create_template(sample_de(), "<b>X</b>", ["seller"], "<img src=x>"))
+    dlg = TemplateManagerDialog(window, store)
+    html = dlg.details.text()
+    assert "&lt;img src=x&gt;" in html and "<img" not in html
+    assert "&lt;b&gt;X&lt;/b&gt;" in html

@@ -1,9 +1,9 @@
-"""Prüfkatalog: Rechnungsvarianten, die alle ZUGFeRD-/EN-16931-Regeln bestehen müssen.
+"""Compliance catalogue: invoice variants that must pass all ZUGFeRD / EN 16931 rules.
 
-Jede Variante deckt einen typischen Geschäftsfall ab (Steuerkategorien, Rechnungsarten,
-Zahlungsarten, Profile, Sonderfälle). Die Varianten werden in
-``tests/integration/test_compliance.py`` intern (XSD, Schematron, PDF/XML-Konsistenz)
-und in ``tests/integration/test_mustang.py`` extern mit Mustang/veraPDF geprüft.
+Every variant covers a typical business case (VAT categories, invoice types, payment
+means, profiles, languages, special cases). The variants are checked internally in
+``tests/integration/test_compliance.py`` (XSD, Schematron, PDF/XML consistency) and
+externally with Mustang/veraPDF in ``tests/integration/test_mustang.py``.
 """
 
 from __future__ import annotations
@@ -12,11 +12,13 @@ from collections.abc import Callable
 from datetime import date
 from decimal import Decimal as D
 
-from autoferd.model import Address, Design, Invoice, LineItem, Party
+from autoferd.model import Address, AllowanceCharge, Design, Invoice, LineItem, Party
 from autoferd.samples import (
     demo_logo,
     sample_at,
     sample_de,
+    sample_direct_debit,
+    sample_en,
     sample_reverse_charge,
     sample_small_business,
     sample_xrechnung,
@@ -174,8 +176,8 @@ def design_and_left_logo() -> Invoice:
     inv = sample_de()
     inv.logo = demo_logo("MS", "Muster Software", (0, 112, 122), position="left",
                          width_mm=D("60"))
-    inv.design = Design("#00707A", "Sehr geehrte Damen und Herren der {kunde},",
-                        "Mit freundlichen Grüßen\n{ansprechpartner}",
+    inv.design = Design("#00707A", "Sehr geehrte Damen und Herren der {customer},",
+                        "Mit freundlichen Grüßen\n{contact}",
                         "Geschäftsführung: Erika Mustermann · HRB 123456 B")
     return inv
 
@@ -189,29 +191,79 @@ def buyer_with_contact_and_ids() -> Invoice:
     return inv
 
 
+def allowances_mixed_rates() -> Invoice:
+    inv = sample_de()
+    inv.allowances_charges = [
+        AllowanceCharge(False, D("100"), "Projektrabatt", "S", D("19")),
+        AllowanceCharge(False, D("5.55"), "Rabatt Fachbuch", "S", D("7")),
+        AllowanceCharge(True, D("6.90"), "Verpackung", "S", D("19")),
+    ]
+    return inv
+
+
+def xrechnung_discount_and_charge() -> Invoice:
+    inv = sample_xrechnung()
+    inv.cash_discount_percent, inv.cash_discount_days = D("3"), 7
+    inv.allowances_charges = [AllowanceCharge(True, D("15"), "Versandkosten", "S", D("19"))]
+    return inv
+
+
+def xrechnung_direct_debit() -> Invoice:
+    inv = sample_xrechnung()
+    inv.payment_means = "59"
+    inv.mandate_reference = "MANDAT-BUND-7"
+    inv.creditor_id = "DE98ZZZ09999999999"
+    inv.debtor_iban = "DE75512108001245126199"
+    return inv
+
+
+def english_standard_rated() -> Invoice:
+    inv = sample_de()
+    inv.language = "en"
+    inv.number = "INV-2026-0200"
+    inv.payment_terms = "Payable within 14 days without deduction."
+    inv.cash_discount_percent, inv.cash_discount_days = D("2"), 7
+    return inv
+
+
+def english_small_business_austria() -> Invoice:
+    inv = sample_small_business()
+    inv.language = "en"
+    inv.seller.address = Address("Hauptplatz 3", "", "8010", "Graz", "AT")
+    inv.bank.iban = "AT611904300234573201"
+    return inv
+
+
 VARIANTS: dict[str, Callable[[], Invoice]] = {
     "de-standard": sample_de,
     "at-standard": sample_at,
     "reverse-charge": sample_reverse_charge,
-    "kleinunternehmer": sample_small_business,
+    "small-business": sample_small_business,
     "xrechnung": sample_xrechnung,
     "mixed-s-ae": mixed_s_and_reverse_charge,
-    "nullsatz-z": zero_rated,
-    "innergemeinschaftlich-k": intra_community_supply,
-    "ausfuhr-g": export_third_country,
-    "nicht-steuerbar-o": not_subject_to_vat,
-    "gutschrift-381": credit_note,
-    "korrektur-384": corrected_invoice,
-    "teilrechnung-326-anzahlung": partial_invoice_with_prepayment,
-    "zeitraum-mischsaetze": service_period_mixed_rates,
-    "rundung": rounding_edge_cases,
-    "negative-position": negative_line_in_invoice,
-    "mehrseitig": many_lines_multi_page,
-    "barzahlung": cash_payment,
-    "kartenzahlung": card_payment_no_bank,
-    "xrechnung-zeitraum": xrechnung_service_period,
-    "xrechnung-gutschrift": xrechnung_credit_note,
-    "at-drei-saetze": austria_reduced_rates,
-    "gestaltung-logo-links": design_and_left_logo,
-    "kaeufer-kennungen": buyer_with_contact_and_ids,
+    "zero-rated-z": zero_rated,
+    "intra-community-k": intra_community_supply,
+    "export-g": export_third_country,
+    "not-subject-o": not_subject_to_vat,
+    "credit-note-381": credit_note,
+    "corrected-384": corrected_invoice,
+    "partial-326-prepaid": partial_invoice_with_prepayment,
+    "period-mixed-rates": service_period_mixed_rates,
+    "rounding": rounding_edge_cases,
+    "negative-line": negative_line_in_invoice,
+    "multi-page": many_lines_multi_page,
+    "cash": cash_payment,
+    "card": card_payment_no_bank,
+    "xrechnung-period": xrechnung_service_period,
+    "xrechnung-credit-note": xrechnung_credit_note,
+    "at-three-rates": austria_reduced_rates,
+    "design-left-logo": design_and_left_logo,
+    "buyer-identifiers": buyer_with_contact_and_ids,
+    "direct-debit-discount-ship-to": sample_direct_debit,
+    "allowances-mixed-rates": allowances_mixed_rates,
+    "xrechnung-discount-charge": xrechnung_discount_and_charge,
+    "xrechnung-direct-debit": xrechnung_direct_debit,
+    "english-reverse-charge": sample_en,
+    "english-standard-discount": english_standard_rated,
+    "english-small-business-at": english_small_business_austria,
 }

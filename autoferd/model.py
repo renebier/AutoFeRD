@@ -1,8 +1,12 @@
-"""Datenmodell einer Rechnung (unabhängig von GUI und Ausgabeformat)."""
+"""Invoice data model (independent of GUI and output format).
+
+Comments reference the EN 16931 business terms (BT-…) and groups (BG-…).
+"""
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -11,27 +15,34 @@ from typing import Any
 
 from .codes import DEFAULT_PROFILE
 
+DEFAULT_ACCENT = "#214D87"
+INVOICE_LANGUAGES = ("de", "en")
+
 
 @dataclass
 class Address:
-    line1: str = ""          # Straße und Hausnummer (BT-35 / BT-50)
-    line2: str = ""          # Adresszusatz (BT-36 / BT-51)
-    postcode: str = ""       # PLZ (BT-38 / BT-53)
-    city: str = ""           # Ort (BT-37 / BT-52)
+    line1: str = ""          # street and number (BT-35 / BT-50)
+    line2: str = ""          # additional address line (BT-36 / BT-51)
+    postcode: str = ""       # BT-38 / BT-53
+    city: str = ""           # BT-37 / BT-52
     country: str = "DE"      # ISO 3166-1 alpha-2 (BT-40 / BT-55)
 
 
 @dataclass
 class Party:
-    name: str = ""            # Firmenname (BT-27 / BT-44)
-    party_id: str = ""        # Kennung, z. B. Lieferanten-/Kundennummer (BT-29 / BT-46)
-    contact_name: str = ""    # Ansprechpartner (BT-41 / BT-56)
+    name: str = ""            # company name (BT-27 / BT-44)
+    party_id: str = ""        # identifier, e.g. supplier/customer number (BT-29 / BT-46)
+    contact_name: str = ""    # contact person (BT-41 / BT-56)
     address: Address = field(default_factory=Address)
-    vat_id: str = ""          # USt-IdNr. / UID (BT-31 / BT-48)
-    tax_number: str = ""      # Steuernummer (BT-32), nur Verkäufer
-    legal_id: str = ""        # Handelsregister o. Ä. (BT-30 / BT-47)
-    email: str = ""           # E-Mail, auch elektronische Adresse (BT-34 / BT-49, BT-43)
-    phone: str = ""           # Telefon (BT-42)
+    vat_id: str = ""          # VAT identification number (BT-31 / BT-48)
+    tax_number: str = ""      # national tax number (BT-32), seller only
+    legal_id: str = ""        # trade register number or similar (BT-30 / BT-47)
+    email: str = ""           # e-mail, also used as electronic address (BT-34 / BT-49, BT-43)
+    phone: str = ""           # BT-42
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.name.strip() or self.address.line1.strip())
 
 
 @dataclass
@@ -39,38 +50,35 @@ class BankAccount:
     iban: str = ""            # BT-84
     bic: str = ""             # BT-86
     account_name: str = ""    # BT-85
-    bank_name: str = ""       # nur für den Sichtteil
+    bank_name: str = ""       # visual invoice only
 
 
 @dataclass
 class Logo:
-    """Firmenlogo für den Sichtteil der Rechnung (nicht Bestandteil des XML)."""
+    """Company logo for the visual invoice (not part of the XML)."""
 
-    data: str = ""                       # Bild als Base64 (beim Import zu PNG normalisiert)
-    filename: str = ""                   # ursprünglicher Dateiname, nur zur Anzeige
-    position: str = "right"              # "left" oder "right" im Briefkopf
-    width_mm: Decimal = Decimal("45")    # gewünschte Breite; Höhe proportional, begrenzt
+    data: str = ""                       # image as Base64 (normalised to PNG on import)
+    filename: str = ""                   # original file name, display only
+    position: str = "right"              # "left" or "right" in the letterhead
+    width_mm: Decimal = Decimal("45")    # requested width; height follows the aspect ratio
 
     @property
     def present(self) -> bool:
         return bool(self.data.strip())
 
 
-DEFAULT_ACCENT = "#214D87"
-
-
 @dataclass
 class Design:
-    """Gestaltung des Sichtteils (nicht Bestandteil des XML).
+    """Styling of the visual invoice (not part of the XML).
 
-    Texte dürfen Platzhalter enthalten, z. B. ``{kunde}``, ``{nummer}``, ``{betrag}``
-    (siehe ``autoferd.design.PLACEHOLDERS``).
+    Texts may contain placeholders such as ``{customer}``, ``{number}`` or ``{amount}``
+    (see ``autoferd.design.PLACEHOLDERS``).
     """
 
-    accent_color: str = DEFAULT_ACCENT   # Titel, Tabellenkopf, Linien (#RRGGBB)
-    intro_text: str = ""                 # Einleitung über der Positionstabelle
-    closing_text: str = ""               # Schlusstext / Grußformel
-    footer_note: str = ""                # zusätzliche Fußzeile (z. B. Geschäftsführung)
+    accent_color: str = DEFAULT_ACCENT   # title, table header, lines (#RRGGBB)
+    intro_text: str = ""                 # introduction above the line table
+    closing_text: str = ""               # closing text / greeting
+    footer_note: str = ""                # additional footer line (e.g. managing directors)
 
 
 @dataclass
@@ -79,15 +87,27 @@ class LineItem:
     description: str = ""                # BT-154
     quantity: Decimal = Decimal("1")     # BT-129
     unit: str = "C62"                    # BT-130
-    unit_price: Decimal = Decimal("0")   # BT-146 (netto)
+    unit_price: Decimal = Decimal("0")   # BT-146 (net)
     vat_category: str = "S"              # BT-151
     vat_rate: Decimal = Decimal("19")    # BT-152
-    item_id: str = ""                    # BT-155 (Artikelnummer)
+    item_id: str = ""                    # BT-155 (seller's item number)
+
+
+@dataclass
+class AllowanceCharge:
+    """Document-level allowance (e.g. discount) or charge (e.g. shipping), BG-20 / BG-21."""
+
+    is_charge: bool = False              # False = allowance (BG-20), True = charge (BG-21)
+    amount: Decimal = Decimal("0")       # net amount (BT-92 / BT-99)
+    reason: str = ""                     # BT-97 / BT-104
+    vat_category: str = "S"              # BT-95 / BT-102
+    vat_rate: Decimal = Decimal("19")    # BT-96 / BT-103
 
 
 @dataclass
 class Invoice:
     profile: str = DEFAULT_PROFILE
+    language: str = "de"                   # language of the visual invoice and free texts
     number: str = ""                       # BT-1
     type_code: str = "380"                 # BT-3
     issue_date: date = field(default_factory=date.today)   # BT-2
@@ -98,22 +118,29 @@ class Invoice:
     due_date: date | None = None           # BT-9
     payment_terms: str = ""                # BT-20
     payment_means: str = "58"              # BT-81
-    payment_reference: str = ""            # BT-83 (Verwendungszweck)
-    buyer_reference: str = ""              # BT-10 (Käuferreferenz / Leitweg-ID)
-    order_reference: str = ""              # BT-13 (Bestellnummer)
+    payment_reference: str = ""            # BT-83 (remittance information)
+    cash_discount_percent: Decimal = Decimal("0")  # early payment discount (Skonto), in BT-20
+    cash_discount_days: int = 0                    # days for the early payment discount
+    mandate_reference: str = ""            # BT-89 (SEPA direct debit mandate)
+    creditor_id: str = ""                  # BT-90 (SEPA creditor identifier)
+    debtor_iban: str = ""                  # BT-91 (account to be debited)
+    buyer_reference: str = ""              # BT-10 (buyer reference / German Leitweg-ID)
+    order_reference: str = ""              # BT-13 (purchase order number)
     contract_reference: str = ""           # BT-12
-    preceding_invoice: str = ""            # BT-25 (bei Korrektur/Gutschrift)
+    preceding_invoice: str = ""            # BT-25 (for credit notes / corrections)
     preceding_invoice_date: date | None = None  # BT-26
     note: str = ""                         # BT-22
     prepaid_amount: Decimal = Decimal("0")  # BT-113
-    # Befreiungsgründe je USt-Kategorie (BT-120), z. B. {"E": "Kleinunternehmer …"}
+    # exemption reasons per VAT category (BT-120), e.g. {"E": "Small business …"}
     exemption_reasons: dict[str, str] = field(default_factory=dict)
     seller: Party = field(default_factory=Party)
     buyer: Party = field(default_factory=Party)
+    ship_to: Party = field(default_factory=Party)   # deliver-to party (BG-13), optional
     bank: BankAccount = field(default_factory=BankAccount)
     logo: Logo = field(default_factory=Logo)
     design: Design = field(default_factory=Design)
     items: list[LineItem] = field(default_factory=list)
+    allowances_charges: list[AllowanceCharge] = field(default_factory=list)
 
     # ------------------------------------------------------------------ JSON
     def to_dict(self) -> dict[str, Any]:
@@ -127,6 +154,8 @@ class Invoice:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Invoice:
+        if not isinstance(data, dict):
+            raise ValueError("Invoice data must be a JSON object.")
         return _decode(cls, data)
 
     @classmethod
@@ -135,7 +164,7 @@ class Invoice:
 
 
 # ---------------------------------------------------------------------------
-# (De-)Serialisierung: Decimal → String, date → ISO-String
+# (De)serialisation: Decimal → string, date → ISO string
 
 def _encode(value: Any) -> Any:
     if isinstance(value, dict):
@@ -151,50 +180,65 @@ def _encode(value: Any) -> Any:
 
 def _decode(cls: type, data: dict[str, Any]) -> Any:
     kwargs = {}
-    hints = {f.name: f for f in fields(cls)}
-    for name, f in hints.items():
-        if name not in data:
-            continue
-        raw = data[name]
-        kwargs[name] = _decode_value(f.type, raw)
+    for f in fields(cls):
+        if f.name in data:
+            kwargs[f.name] = _decode_value(f.type, data[f.name])
     return cls(**kwargs)
 
 
-_NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount, "LineItem": LineItem,
-           "Logo": Logo, "Design": Design}
+_NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount,
+           "LineItem": LineItem, "Logo": Logo, "Design": Design,
+           "AllowanceCharge": AllowanceCharge}
+_LISTS = {"list[LineItem]": LineItem, "list[AllowanceCharge]": AllowanceCharge}
 
 
 def _decode_value(type_hint: Any, raw: Any) -> Any:
-    if isinstance(type_hint, str):
-        hint = type_hint
-    else:
-        hint = getattr(type_hint, "__name__", str(type_hint))
+    hint = type_hint if isinstance(type_hint, str) else getattr(type_hint, "__name__",
+                                                                  str(type_hint))
+    if hint in _NESTED:
+        # missing or null nested objects fall back to their defaults
+        return _decode(_NESTED[hint], raw) if isinstance(raw, dict) else _NESTED[hint]()
+    if hint in _LISTS:
+        return [_decode(_LISTS[hint], r) for r in (raw or []) if isinstance(r, dict)]
     if raw is None:
         return None
-    if hint in _NESTED:
-        return _decode(_NESTED[hint], raw)
-    if hint.startswith("list[LineItem]"):
-        return [_decode(LineItem, r) for r in raw]
     if hint.startswith("Decimal"):
         return to_decimal(raw)
     if hint.startswith("date"):
         return date.fromisoformat(raw) if raw else None
+    if hint == "int":
+        return int(raw)
+    if hint == "bool":
+        return bool(raw)
     return raw
 
 
-def to_decimal(value: Any, default: Decimal = Decimal("0")) -> Decimal:
-    """Wandelt Eingaben wie "1.234,50", "12,5" oder 3 robust in Decimal um."""
+def to_decimal(value: Any, default: Decimal = Decimal("0"), lang: str | None = None) -> Decimal:
+    """Parse input such as ``"1.234,50"``, ``"1,234.50"``, ``"12,5"`` or ``3`` into a Decimal.
+
+    If both separators occur, the last one is the decimal separator. A lone comma is a
+    decimal comma (German notation) unless ``lang`` is ``"en"`` and the comma groups
+    thousands (``"1,234"``). A lone dot is always a decimal point.
+    """
     if isinstance(value, Decimal):
         return value
     if value is None:
         return default
-    text = str(value).strip().replace(" ", "").replace("€", "")
+    text = str(value).strip().replace(" ", "").replace("\u00a0", "").replace("€", "")
     if not text:
         return default
-    if "," in text:
-        # deutsche Schreibweise: Punkt = Tausendertrenner, Komma = Dezimaltrenner
-        text = text.replace(".", "").replace(",", ".")
+    if "," in text and "." in text:
+        if text.rfind(",") > text.rfind("."):
+            text = text.replace(".", "").replace(",", ".")
+        else:
+            text = text.replace(",", "")
+    elif "," in text:
+        thousands = lang == "en" and re.fullmatch(r"[-+]?\d{1,3}(,\d{3})+", text)
+        text = text.replace(",", "") if thousands else text.replace(",", ".")
     try:
-        return Decimal(text)
+        result = Decimal(text)
     except InvalidOperation as exc:
-        raise ValueError(f"Keine gültige Zahl: {value!r}") from exc
+        raise ValueError(f"Not a valid number: {value!r}") from exc
+    if not result.is_finite():
+        raise ValueError(f"Not a valid number: {value!r}")
+    return result

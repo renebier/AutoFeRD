@@ -1,4 +1,4 @@
-"""Erscheinungsbild: Stylesheet, Symbole, Kopfbanner, Prüfbanner."""
+"""Look: style sheet, icons, header banner, validation banner."""
 
 import io
 
@@ -12,12 +12,12 @@ def test_icon_png_sizes():
     for size in (16, 64, 256):
         img = Image.open(io.BytesIO(icon_png(size)))
         assert img.size == (size, size) and img.mode == "RGBA"
-        assert img.getpixel((0, 0))[3] == 0  # abgerundete, transparente Ecke
+        assert img.getpixel((0, 0))[3] == 0  # rounded, transparent corner
 
 
 def test_write_ico(tmp_path):
     path = write_ico(tmp_path / "sub" / "app.ico")
-    assert path.read_bytes()[:4] == b"\x00\x00\x01\x00"  # ICO-Kennung
+    assert path.read_bytes()[:4] == b"\x00\x00\x01\x00"  # ICO signature
     with Image.open(path) as ico:
         assert set(ico.info["sizes"]) >= {(n, n) for n in ICO_SIZES}
 

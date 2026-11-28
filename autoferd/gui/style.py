@@ -1,4 +1,4 @@
-"""Erscheinungsbild der Oberfläche: Farbpalette, Stylesheet, App-Symbol."""
+"""Look of the user interface: colour palette, style sheet, application icon."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ STYLESHEET = f"""
 QMainWindow, QDialog {{ background: {BG}; }}
 QToolTip {{ background: {CARD}; color: {TEXT}; border: 1px solid {BORDER}; padding: 4px; }}
 
-/* Kopfbereich */
+/* header */
 #Header {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_DARK}, stop:1 {ACCENT});
 }}
@@ -39,7 +39,7 @@ QToolTip {{ background: {CARD}; color: {TEXT}; border: 1px solid {BORDER}; paddi
     border-radius: 10px; padding: 2px 10px; font-weight: 600;
 }}
 
-/* Werkzeugleiste */
+/* toolbar */
 QToolBar {{
     background: {CARD}; border: none; border-bottom: 1px solid {BORDER};
     padding: 4px 8px; spacing: 2px;
@@ -51,7 +51,7 @@ QToolButton:pressed {{ background: #D5E3F5; }}
 QToolButton#PrimaryTool {{ background: {ACCENT}; color: white; font-weight: 600; }}
 QToolButton#PrimaryTool:hover {{ background: {ACCENT_DARK}; }}
 
-/* Registerkarten */
+/* tabs */
 QTabWidget::pane {{ border: none; background: {BG}; }}
 QTabBar {{ background: transparent; }}
 QTabBar::tab {{
@@ -62,7 +62,7 @@ QTabBar::tab:selected {{ color: {ACCENT_DARK}; border-bottom: 3px solid {ACCENT}
 QTabBar::tab:hover:!selected {{ color: {ACCENT_DARK}; border-bottom: 3px solid {BORDER}; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
 
-/* Karten */
+/* cards */
 QGroupBox {{
     background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px;
     margin-top: 14px; padding: 12px 10px 8px 10px; font-weight: 600; color: {TEXT};
@@ -73,7 +73,7 @@ QGroupBox::title {{
 }}
 QGroupBox QLabel, QGroupBox QCheckBox, QGroupBox QRadioButton {{ font-weight: normal; }}
 
-/* Eingabefelder */
+/* input fields */
 QLineEdit, QPlainTextEdit, QSpinBox, QDateEdit, QComboBox {{
     background: {CARD}; border: 1px solid #C9D2DE; border-radius: 6px; padding: 3px 7px;
     color: {TEXT}; selection-background-color: {ACCENT}; font-weight: normal;
@@ -100,7 +100,7 @@ QComboBox QAbstractItemView {{
     selection-color: {TEXT}; outline: none;
 }}
 
-/* Schaltflächen */
+/* buttons */
 QPushButton {{
     background: {CARD}; border: 1px solid #C9D2DE; border-radius: 6px; padding: 6px 14px;
     color: {TEXT}; font-weight: normal;
@@ -116,7 +116,7 @@ QPushButton#Primary:hover, QPushButton:default:hover {{
     background: {ACCENT_DARK}; border-color: {ACCENT_DARK};
 }}
 
-/* Tabellen und Listen */
+/* tables and lists */
 QTableWidget, QTreeWidget {{
     background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px;
     gridline-color: #EDF1F6; alternate-background-color: #F7F9FC;
@@ -128,7 +128,7 @@ QHeaderView::section {{
 }}
 QTableCornerButton::section {{ background: #EEF2F7; border: none; }}
 
-/* Prüfergebnis */
+/* validation result */
 QLabel#CheckSummary {{
     border-radius: 8px; padding: 10px 14px; font-weight: 700;
     background: {CARD}; color: {MUTED}; border: 1px solid {BORDER};
@@ -141,7 +141,7 @@ QLabel#CheckSummary[state="error"] {{
 }}
 QLabel#Hint {{ color: {MUTED}; }}
 
-/* Statusleiste */
+/* status bar */
 QStatusBar {{ background: {CARD}; border-top: 1px solid {BORDER}; color: {MUTED}; }}
 QStatusBar QLabel#StatusTotals {{ color: {TEXT}; font-weight: 600; padding: 0 8px; }}
 QMenuBar {{ background: {CARD}; }}
@@ -153,7 +153,7 @@ QMenu::item:selected {{ background: {ACCENT_SOFT}; color: {TEXT}; }}
 
 
 def _arrow_pixmap(direction: str, color: str, width: int = 10, height: int = 6) -> QPixmap:
-    """Kleiner Winkelpfeil (Chevron) für Auswahl- und Zahlenfelder."""
+    """Small chevron arrow for combo boxes and spin boxes."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QPainter, QPen
 
@@ -187,7 +187,7 @@ def _asset_dir() -> Path:
 
 
 def _arrow_rules() -> str:
-    """Stylesheet-Regeln für Pfeile (Bilder werden einmalig als PNG abgelegt)."""
+    """Style sheet rules for arrows (the images are written once as PNG files)."""
     directory = _asset_dir()
     files = {}
     for name, direction, color in (("down", "down", "#4A5A6B"), ("up", "up", "#4A5A6B"),
@@ -209,7 +209,7 @@ QSpinBox::down-arrow {{ image: url("{files['down']}"); width: 9px; height: 5px; 
 
 
 def primary_icon() -> QIcon:
-    """Weißer Pfeil für die Hauptaktion (auf Akzentfarbe)."""
+    """White arrow for the main action (on the accent colour)."""
     return QIcon(_arrow_pixmap("right", "#FFFFFF", 8, 12))
 
 
@@ -241,7 +241,7 @@ def app_icon() -> QIcon:
 
 
 def apply_style(app: QApplication) -> None:
-    """Einheitliches, helles Erscheinungsbild unabhängig vom Betriebssystem-Theme."""
+    """Consistent light appearance regardless of the operating system theme."""
     app.setStyle("Fusion")
     app.setPalette(palette())
     font = app.font()
@@ -257,7 +257,7 @@ def std_icon(widget: QWidget, name: str) -> QIcon:
 
 
 def set_state(widget: QWidget, state: str) -> None:
-    """Dynamische Eigenschaft für das Stylesheet setzen und neu anwenden."""
+    """Set a dynamic property used by the style sheet and re-apply the style."""
     widget.setProperty("state", state)
     widget.style().unpolish(widget)
     widget.style().polish(widget)

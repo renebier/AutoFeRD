@@ -1,5 +1,5 @@
-"""Prüfkatalog: Jede Variante muss alle ZUGFeRD-/EN-16931-Regeln bestehen und der
-Sichtteil (PDF) muss exakt zum eingebetteten XML passen."""
+"""Compliance catalogue: every variant must pass all ZUGFeRD / EN 16931 rules, and the
+visual PDF must match the embedded XML exactly (in the invoice language)."""
 
 import io
 import re
@@ -13,19 +13,23 @@ from pypdf import PdfReader
 from autoferd.builder import build
 from autoferd.cii import NS
 from autoferd.codes import PROFILES, VAT_SHOWN
+from autoferd.i18n import tr
 from autoferd.pdf_render import fmt_money, fmt_rate
 from autoferd.validate import validate_pdf
 from tests.conftest import needs_schematron
 from tests.variants import VARIANTS
 
-ALLOWED_WARNINGS = {"BR-O-02"}  # dokumentierter Hinweis bei nicht steuerbaren Umsätzen
-VAT_LINE = re.compile(r"USt \d+(,\d+)? % auf")
+ALLOWED_WARNINGS = {
+    "BR-O-02",   # documented note for supplies not subject to VAT
+    "AT-11-i",   # Austrian small business without UID
+}
+VAT_LINE = re.compile(r"(USt \d+(,\d+)? % auf|VAT \d+(\.\d+)?% on)")
 
 
 @pytest.fixture(scope="module", params=list(VARIANTS), ids=list(VARIANTS))
 def built(request):
     invoice = VARIANTS[request.param]()
-    result = build(invoice)  # strict: bricht bei Fehlern ab
+    result = build(invoice)  # strict: aborts on errors
     text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(result.pdf)).pages)
     xml = etree.fromstring(result.xml)
     return invoice, result, text, xml
@@ -56,19 +60,25 @@ def test_pdf_container(built, tmp_path):
 
 def test_amounts_match_xml(built):
     invoice, _, text, xml = built
+    lang = invoice.language
     summ = ".//ram:SpecifiedTradeSettlementHeaderMonetarySummation"
     grand = _amount(xml, f"{summ}/ram:GrandTotalAmount")
     due = _amount(xml, f"{summ}/ram:DuePayableAmount")
-    assert f"Gesamtbetrag {fmt_money(grand)}" in text
+    assert f"{tr('Total amount', lang)} {fmt_money(grand, lang=lang)}" in text
     if _amount(xml, f"{summ}/ram:TotalPrepaidAmount"):
-        assert f"Zahlbetrag {fmt_money(due)}" in text
+        assert f"{tr('Amount due', lang)} {fmt_money(due, lang=lang)}" in text
+    for tag, label in (("AllowanceTotalAmount", "Allowance"), ("ChargeTotalAmount", "Charge")):
+        if _amount(xml, f"{summ}/ram:{tag}") is not None:
+            assert tr(label, lang) in text
     assert invoice.number in text
 
 
 def test_vat_display_matches_categories(built):
-    _, _, text, xml = built
+    invoice, _, text, xml = built
+    lang = invoice.language
+    flat = " ".join(text.split())
     groups = xml.findall(".//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax", NS)
-    assert groups, "XML ohne USt-Aufschlüsselung"
+    assert groups, "XML without VAT breakdown"
     shown = []
     for g in groups:
         category = g.findtext("ram:CategoryCode", namespaces=NS)
@@ -77,16 +87,19 @@ def test_vat_display_matches_categories(built):
         tax = Decimal(g.findtext("ram:CalculatedAmount", namespaces=NS))
         if category in VAT_SHOWN:
             rate = Decimal(g.findtext("ram:RateApplicablePercent", namespaces=NS))
-            line = f"USt {fmt_rate(rate)} auf {fmt_money(basis)} {fmt_money(tax)}"
+            label = f"{tr('VAT', lang)} {fmt_rate(rate, lang)}"
+            line = tr("{label} on {amount}", lang, label=label,
+                      amount=fmt_money(basis, lang=lang)) + f" {fmt_money(tax, lang=lang)}"
             assert line in text, line
             shown.append(category)
         else:
             reason = g.findtext("ram:ExemptionReason", namespaces=NS)
-            assert reason and reason in text, reason
+            assert reason and reason in flat, reason
+    title = tr("Tax type: {label}", lang, label=tr("Value added tax (VAT)", lang))
     if shown:
-        assert "Steuerart: Umsatzsteuer (USt)" in text
+        assert title in text
     else:
-        assert not VAT_LINE.search(text) and "Steuerart" not in text
+        assert not VAT_LINE.search(text) and tr("Tax type", lang) not in text
 
 
 def test_lines_and_parties_visible(built):
@@ -98,3 +111,14 @@ def test_lines_and_parties_visible(built):
         name = li.findtext(".//ram:SpecifiedTradeProduct/ram:Name", namespaces=NS)
         assert " ".join(name.split()[:2]) in flat, name
     assert invoice.seller.name in text and invoice.buyer.name in text
+
+
+def test_structured_discount_syntax(built):
+    """BT-20 uses the XRechnung #SKONTO# syntax, each structured line ends with a line feed."""
+    invoice, _, _, xml = built
+    if not invoice.cash_discount_percent:
+        return
+    terms = xml.findtext(".//ram:SpecifiedTradePaymentTerms/ram:Description", namespaces=NS)
+    structured = [line for line in terms.split("\n") if line.startswith("#")]
+    assert structured and terms.endswith("\n")
+    assert all(re.fullmatch(r"#SKONTO#TAGE=\d+#PROZENT=\d+\.\d{2}#", line) for line in structured)

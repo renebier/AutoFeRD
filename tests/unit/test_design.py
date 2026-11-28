@@ -1,4 +1,4 @@
-"""Gestaltung: Farben, Platzhalter, Ausgabe im PDF, Prüfregel."""
+"""Design: colours, placeholders, output in the PDF, validation rule."""
 
 import io
 from datetime import date
@@ -20,7 +20,7 @@ def pdf_text(data: bytes) -> str:
 
 @pytest.mark.parametrize("value,ok", [
     ("#214D87", True), ("#abcdef", True), ("214D87", False), ("#12345", False),
-    ("#GGGGGG", False), ("", False), ("blau", False),
+    ("#GGGGGG", False), ("", False), ("blue", False),
 ])
 def test_is_valid_color(value, ok):
     assert is_valid_color(value) is ok
@@ -28,29 +28,50 @@ def test_is_valid_color(value, ok):
 
 def test_rgb_and_tint():
     assert rgb("#FF0000") == (1.0, 0.0, 0.0)
-    assert rgb("kaputt") == rgb(DEFAULT_ACCENT)
+    assert rgb("broken") == rgb(DEFAULT_ACCENT)
     assert tint((0.0, 0.0, 0.0), 0.9) == pytest.approx((0.9, 0.9, 0.9))
 
 
+EXPECTED = ("Beispiel Handel AG|Max Mustermann|RE-2026-0001|27.11.2026|11.12.2026|"
+            "1.665,12 €|Muster Software GmbH|Erika Mustermann|{unknown}")
+
+
 def test_fill_placeholders(invoice):
+    text = ("{customer}|{customer_contact}|{number}|{date}|{due_date}|{amount}|{company}|"
+            "{contact}|{unknown}")
+    assert fill_placeholders(text, invoice, D("1665.12")) == EXPECTED
+
+
+def test_legacy_german_placeholders(invoice):
+    """Templates of AutoFERD 0.1 used German placeholder names."""
     text = ("{kunde}|{ansprechpartner_kunde}|{nummer}|{datum}|{faellig}|{betrag}|{firma}|"
-            "{ansprechpartner}|{unbekannt}")
-    out = fill_placeholders(text, invoice, D("1665.12"))
-    assert out == ("Beispiel Handel AG|Max Mustermann|RE-2026-0001|27.11.2026|11.12.2026|"
-                   "1.665,12 €|Muster Software GmbH|Erika Mustermann|{unbekannt}")
+            "{ansprechpartner}|{unknown}")
+    assert fill_placeholders(text, invoice, D("1665.12")) == EXPECTED
+
+
+def test_placeholders_follow_invoice_language(invoice):
+    invoice.language = "en"
+    out = fill_placeholders("{date} {due_date} {amount}", invoice, D("1665.12"))
+    assert out == "2026-11-27 2026-12-11 €1,665.12"
+
+
+def test_placeholder_help(german_ui):
+    from autoferd.design import placeholder_help
+
+    assert placeholder_help().startswith("Platzhalter: {customer}")
 
 
 def test_fill_placeholders_missing_values():
     inv = Invoice(issue_date=date(2026, 1, 2))
-    assert fill_placeholders("Fällig {faellig}, Betrag {betrag}.", inv) == "Fällig , Betrag ."
-    assert fill_placeholders("ohne Platzhalter", inv) == "ohne Platzhalter"
+    assert fill_placeholders("Due {due_date}, amount {amount}.", inv) == "Due , amount ."
+    assert fill_placeholders("no placeholders", inv) == "no placeholders"
 
 
 def test_design_texts_in_pdf(invoice):
     invoice.design = Design(
         accent_color="#B41E2D",
-        intro_text="Sehr geehrte Damen und Herren der {kunde},",
-        closing_text="Mit freundlichen Grüßen\n{ansprechpartner}",
+        intro_text="Sehr geehrte Damen und Herren der {customer},",
+        closing_text="Mit freundlichen Grüßen\n{contact}",
         footer_note="Geschäftsführung: Erika Mustermann",
     )
     text = pdf_text(render_pdf(invoice))
@@ -65,7 +86,7 @@ def test_accent_color_used_in_content_stream(invoice):
         content = pdf.pages[0].Contents.read_bytes() if not isinstance(
             pdf.pages[0].Contents, pikepdf.Array) else b"".join(
             c.read_bytes() for c in pdf.pages[0].Contents)
-    assert b"1 0 0 rg" in content  # Füllfarbe Rot (Tabellenkopf, Firmenname)
+    assert b"1 0 0 rg" in content  # red fill colour (table header, company name)
 
 
 def test_default_design_has_no_extra_text(invoice):
@@ -74,7 +95,7 @@ def test_default_design_has_no_extra_text(invoice):
 
 
 def test_invalid_color_warns_and_renders(invoice):
-    invoice.design.accent_color = "lila"
+    invoice.design.accent_color = "purple"
     hits = [f for f in check_fields(invoice) if f.code == "AF-60"]
     assert hits and hits[0].level == WARNING and hits[0].field == "design.accent_color"
     assert render_pdf(invoice).startswith(b"%PDF")
@@ -87,7 +108,7 @@ def test_very_long_footer_is_shortened(invoice):
 
 
 def test_design_json_roundtrip(invoice, tmp_path):
-    invoice.design = Design("#00707A", "Hallo {kunde}", "Tschüss", "Fuß")
+    invoice.design = Design("#00707A", "Hallo {customer}", "Tschüss", "Fuß")
     invoice.save(tmp_path / "r.json")
     assert Invoice.load(tmp_path / "r.json").design == invoice.design
 

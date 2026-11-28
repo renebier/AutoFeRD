@@ -1,4 +1,4 @@
-"""Hauptfenster: Formular ↔ Modell, Prüfung, Vorlage, Dateien, Export."""
+"""Main window: form ↔ model, validation, templates, files, export (German UI)."""
 
 from datetime import date, timedelta
 from decimal import Decimal as D
@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 from autoferd.model import Invoice
-from autoferd.samples import SAMPLES, sample_at, sample_reverse_charge, sample_xrechnung
+from autoferd.samples import (
+    SAMPLES,
+    sample_at,
+    sample_direct_debit,
+    sample_reverse_charge,
+    sample_xrechnung,
+)
 
 
 @pytest.mark.parametrize("name", list(SAMPLES))
@@ -16,7 +22,7 @@ def test_populate_collect_roundtrip(window, name):
     window.populate(inv)
     got = window.collect()
     if not inv.payment_reference:
-        inv.payment_reference = inv.number  # Standard: Verwendungszweck = Rechnungsnummer
+        inv.payment_reference = inv.number  # default: payment reference = invoice number
     assert got == inv
 
 
@@ -31,7 +37,7 @@ def test_service_period_mode(window):
 
 def test_invalid_prepaid_raises(window):
     window.populate(sample_at())
-    window.prepaid.setText("viel")
+    window.prepaid.setText("lots")
     with pytest.raises(ValueError, match="Bereits gezahlt"):
         window.collect()
     assert window.collect(strict=False).prepaid_amount == D("0")
@@ -124,17 +130,17 @@ def test_goto_item_finding_selects_row(window):
 def test_save_and_open_roundtrip(window, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
 
-    target = tmp_path / "meine-rechnung"
+    target = tmp_path / "my-invoice"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
     window.populate(sample_at())
     assert window.save_invoice_as()
     saved = target.with_suffix(".json")
     assert saved.exists() and Invoice.load(saved).number == sample_at().number
-    assert window.windowTitle().startswith("meine-rechnung.json")
+    assert window.windowTitle().startswith("my-invoice.json")
 
-    window.number.setText("GEÄNDERT")
+    window.number.setText("CHANGED")
     window._update_live()
-    assert " *" in window.windowTitle()  # ungespeicherte Änderung
+    assert " *" in window.windowTitle()  # unsaved change
 
     window._saved_json = None
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(saved), ""))
@@ -168,7 +174,7 @@ def test_create_pdf_blocked_on_errors(window, tmp_path, monkeypatch):
     warned = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
-                        lambda *a, **k: pytest.fail("Speicherdialog darf nicht erscheinen"))
+                        lambda *a, **k: pytest.fail("the save dialog must not appear"))
     window.populate(sample_at())
     window.number.setText("")
     window.create_pdf()
@@ -193,7 +199,7 @@ def test_confirm_discard_cancel_keeps_window(window, monkeypatch):
 
     window.populate(sample_at())
     window._mark_saved()
-    window.number.setText("anders")
+    window.number.setText("other")
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: QMessageBox.StandardButton.Cancel)
     assert window._confirm_discard() is False
@@ -209,3 +215,108 @@ def test_next_number():
     assert next_number("2026/99") == "2026/100"
     assert next_number("R-0099-X") == "R-0100-X"
     assert next_number("A") == "A-1"
+
+
+def test_direct_debit_fields_visible_only_for_direct_debit(window):
+    from autoferd.gui.widgets import set_combo
+
+    window.show()
+    window.populate(sample_at())
+    assert window.direct_debit_box.isHidden() and window.creditor_id.isHidden()
+    set_combo(window.payment_means, "59")
+    assert not window.direct_debit_box.isHidden() and not window.creditor_id.isHidden()
+
+
+def test_direct_debit_fields_dropped_for_credit_transfer(window):
+    from autoferd.gui.widgets import set_combo
+
+    window.populate(sample_direct_debit())
+    set_combo(window.payment_means, "58")
+    inv = window.collect()
+    assert inv.mandate_reference == inv.creditor_id == inv.debtor_iban == ""
+
+
+def test_new_fields_roundtrip(window):
+    inv = sample_direct_debit()
+    inv.language = "en"
+    window.populate(inv)
+    got = window.collect()
+    assert got.allowances_charges == inv.allowances_charges and got.ship_to == inv.ship_to
+    assert got.cash_discount_percent == D("2") and got.cash_discount_days == 10
+    assert got.language == "en" and got.mandate_reference == inv.mandate_reference
+
+
+def test_delivery_address_off_gives_empty_party(window):
+    window.populate(sample_direct_debit())
+    window.ship_to_form.setChecked(False)
+    assert window.collect().ship_to.is_empty
+
+
+def test_invalid_discount_raises(window):
+    window.populate(sample_at())
+    window.discount_percent.setText("x")
+    with pytest.raises(ValueError, match="Skonto"):
+        window.collect()
+
+
+def test_discount_days_ignored_without_percent(window):
+    window.populate(sample_at())
+    window.discount_days.setValue(10)
+    assert window.collect().cash_discount_days == 0
+
+
+def test_goto_allowance_finding(window):
+    from autoferd.gui.items import A_REASON
+    from autoferd.gui.main_window import TAB_ITEMS
+
+    window.populate(sample_direct_debit())
+    window.items.allowances.table.item(1, A_REASON).setText("")
+    window.run_check()
+    items = [window.findings.topLevelItem(i) for i in range(window.findings.topLevelItemCount())]
+    window._goto_finding(next(i for i in items if i.text(1) == "BR-38"))
+    assert window.tabs.currentIndex() == TAB_ITEMS
+    assert window.items.allowances.table.currentRow() == 1
+
+
+def test_ui_language_setting(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: shown.append(a[2]))
+    window.set_ui_language("en")
+    assert window.settings.value("ui_language") == "en"
+    assert shown == ["The user interface language will change the next time AutoFERD is "
+                     "started."]
+    window.set_ui_language("de")
+    assert len(shown) == 1  # already the active language: no message
+
+
+def test_german_labels(window):
+    assert window.tabs.tabText(0) == "1 · Rechnungssteller"
+    assert window.menuBar().actions()[0].text() == "&Datei"
+
+
+def test_english_window(english_window):
+    win = english_window
+    assert win.tabs.tabText(0) == "1 · Seller"
+    assert win.menuBar().actions()[0].text() == "&File"
+    win.populate(sample_at())
+    win._update_live()
+    assert "Gross €13,935.00" in win.total_label.text()
+    assert win.items.table.item(0, 8).text() == "€11,200.00"
+    assert win.prepaid.text() == ""
+    win.prepaid.setText("1,000.50")
+    assert win.collect().prepaid_amount == D("1000.50")
+
+
+def test_english_check_summary(english_window):
+    english_window.populate(sample_xrechnung())
+    english_window.run_check()
+    assert english_window.check_summary.text().startswith("✔ No errors")
+
+
+def test_safe_file_name():
+    from autoferd.gui.main_window import _safe_name
+
+    assert _safe_name("RE/2026:01") == "RE_2026_01"
+    assert _safe_name("  ") in ("invoice", "rechnung")

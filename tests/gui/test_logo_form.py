@@ -1,4 +1,4 @@
-"""Logo-Bedienung in der Oberfläche."""
+"""Logo handling in the user interface."""
 
 from decimal import Decimal as D
 

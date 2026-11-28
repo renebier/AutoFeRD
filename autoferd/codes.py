@@ -1,150 +1,173 @@
-"""Codelisten für EN 16931 / ZUGFeRD (Auszüge, deutschsprachig beschriftet)."""
+"""Code lists for EN 16931 / ZUGFeRD (excerpts).
+
+Labels are English source strings; translate them for display with
+:func:`autoferd.i18n.tr` (German catalogue in :mod:`autoferd.locale_de`).
+"""
 
 from __future__ import annotations
 
 from decimal import Decimal
 
-# --- Profile -----------------------------------------------------------------
-# Schlüssel: interner Name; Werte: Guideline-ID (BT-24), XMP-ConformanceLevel,
-# Dateiname der eingebetteten XML, Anzeigename.
+# --- Profiles ------------------------------------------------------------------
+# Key: internal name; values: guideline ID (BT-24), XMP conformance level,
+# file name of the embedded XML, display label.
 PROFILES: dict[str, dict[str, str]] = {
     "EN16931": {
         "guideline": "urn:cen.eu:en16931:2017",
         "xmp_level": "EN 16931",
         "filename": "factur-x.xml",
-        "label": "EN 16931 (Standard, B2B)",
+        "label": "EN 16931 (standard, B2B)",
     },
     "XRECHNUNG": {
         "guideline": "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0",
         "xmp_level": "XRECHNUNG",
         "filename": "xrechnung.xml",
-        "label": "XRECHNUNG 3.0 (öffentliche Auftraggeber DE)",
+        "label": "XRECHNUNG 3.0 (German public sector)",
     },
 }
 DEFAULT_PROFILE = "EN16931"
 
-# Geschäftsprozess (BT-23), von XRechnung empfohlen
+# Business process (BT-23), recommended by XRechnung
 BUSINESS_PROCESS_PEPPOL = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
 
-# --- Rechnungsarten (UNTDID 1001) ---------------------------------------------
+# --- Invoice type codes (UNTDID 1001) ------------------------------------------
 INVOICE_TYPES: dict[str, str] = {
-    "380": "Rechnung",
-    "326": "Teilrechnung",
-    "384": "Korrigierte Rechnung",
-    "381": "Gutschrift / Storno (Credit Note)",
+    "380": "Invoice",
+    "326": "Partial invoice",
+    "384": "Corrected invoice",
+    "381": "Credit note",
 }
 
-# --- USt-Kategorien (UNTDID 5305) ---------------------------------------------
-# Steuerart ist immer Umsatzsteuer (UNTDID 5153 „VAT“, BT-118).
+# --- VAT categories (UNTDID 5305) ------------------------------------------------
+# The tax type is always VAT (UNTDID 5153 "VAT", BT-118).
 TAX_TYPE_CODE = "VAT"
-TAX_TYPE_LABEL = "Umsatzsteuer (USt)"
-# rate_fixed: Steuersatz ist fest 0 (bzw. None = kein Satz zulässig)
-# vatex: Befreiungscode (BT-121), default_reason: Befreiungsgrund (BT-120)
+TAX_TYPE_LABEL = "Value added tax (VAT)"
+
+# rate_fixed:     the rate is always 0 (None = rate entered by the user / not allowed for O)
+# vatex:          exemption reason code (BT-121)
+# default_reason: exemption reason text (BT-120); a dict selects the text by the seller's
+#                 country, key "*" is the fallback
 VAT_CATEGORIES: dict[str, dict] = {
-    "S": {"short": "steuerpflichtig", "label": "S – Normal-/ermäßigter Satz",
+    "S": {"short": "standard rated", "label": "S – standard/reduced rate",
           "rate_fixed": None, "needs_reason": False, "vatex": None, "default_reason": ""},
-    "Z": {"short": "Nullsatz", "label": "Z – Nullsatz",
+    "Z": {"short": "zero rated", "label": "Z – zero rated",
           "rate_fixed": Decimal("0"), "needs_reason": False, "vatex": None,
           "default_reason": ""},
-    "E": {"short": "steuerbefreit", "label": "E – Steuerbefreit (z. B. Kleinunternehmer)",
+    "E": {"short": "VAT exempt", "label": "E – exempt (e.g. small business)",
           "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": None,
-          "default_reason": "Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG"},
-    "AE": {"short": "Reverse Charge", "label": "AE – Reverse Charge (Steuerschuld Empfänger)",
+          "default_reason": {
+              "*": "No VAT is charged: small business pursuant to section 19 UStG",
+              "AT": "VAT exempt: small business pursuant to section 6(1)(27) UStG 1994",
+          }},
+    "AE": {"short": "reverse charge", "label": "AE – reverse charge (recipient liable)",
            "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": "VATEX-EU-AE",
-           "default_reason": "Steuerschuldnerschaft des Leistungsempfängers"},
-    "K": {"short": "innergemeinschaftliche Lieferung",
-          "label": "K – Innergemeinschaftliche Lieferung",
+           "default_reason": {
+               "*": "Reverse charge: the recipient of the service is liable for VAT",
+               "AT": "Reverse charge: VAT liability passes to the recipient",
+           }},
+    "K": {"short": "intra-community supply", "label": "K – intra-community supply",
           "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": "VATEX-EU-IC",
-          "default_reason": "Steuerfreie innergemeinschaftliche Lieferung"},
-    "G": {"short": "Ausfuhrlieferung", "label": "G – Ausfuhr (Drittland)",
+          "default_reason": "VAT exempt intra-community supply"},
+    "G": {"short": "export", "label": "G – export outside the EU",
           "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": "VATEX-EU-G",
-          "default_reason": "Steuerfreie Ausfuhrlieferung"},
-    "O": {"short": "nicht steuerbar", "label": "O – Nicht steuerbar",
+          "default_reason": "VAT exempt export delivery"},
+    "O": {"short": "not subject to VAT", "label": "O – not subject to VAT",
           "rate_fixed": None, "needs_reason": True, "vatex": "VATEX-EU-O",
-          "default_reason": "Nicht im Inland steuerbare Leistung"},
+          "default_reason": "Service not subject to VAT in this country"},
 }
 
-# Kategorien mit Steuerausweis (Steuersatz und -betrag) im Sichtteil. Alle anderen
-# Kategorien erhalten statt eines USt-Ausweises nur ihren Pflichthinweis (BT-120).
-VAT_SHOWN = frozenset({"S", "Z"})
-# Kurzzeichen für die Positionstabelle bei gemischten Rechnungen
-VAT_ABBREVIATIONS = {"E": "frei", "AE": "RC", "K": "igL", "G": "Ausf.", "O": "n. st."}
 
-# Gängige Steuersätze als Vorschlag
+def default_exemption_reason(category: str, seller_country: str = "") -> str:
+    """English default exemption reason (BT-120) for a category and seller country."""
+    reason = VAT_CATEGORIES.get(category, {}).get("default_reason", "")
+    if isinstance(reason, dict):
+        return reason.get((seller_country or "").upper(), reason["*"])
+    return reason
+
+
+# Categories whose rate and amount are shown on the visual invoice. All other categories
+# show only their mandatory note (BT-120) instead of a VAT amount.
+VAT_SHOWN = frozenset({"S", "Z"})
+# Abbreviations for the line table of mixed invoices
+VAT_ABBREVIATIONS = {"E": "exempt", "AE": "RC", "K": "ICS", "G": "exp.", "O": "n/s"}
+
+# Common rates offered as defaults
 COMMON_VAT_RATES = {
     "DE": ["19", "7", "0"],
     "AT": ["20", "13", "10", "0"],
 }
 
-# --- Einheiten (UN/ECE Recommendation 20/21, Auszug) ---------------------------
+# --- Units (UN/ECE Recommendation 20/21, excerpt) -------------------------------
 UNITS: dict[str, str] = {
-    "C62": "Stück",
-    "H87": "Stück (piece)",
-    "HUR": "Stunde",
-    "MIN": "Minute",
-    "DAY": "Tag",
-    "WEE": "Woche",
-    "MON": "Monat",
-    "ANN": "Jahr",
-    "LS": "Pauschale",
-    "SET": "Satz/Set",
-    "PR": "Paar",
-    "KGM": "Kilogramm",
-    "GRM": "Gramm",
-    "TNE": "Tonne",
-    "MTR": "Meter",
-    "KMT": "Kilometer",
-    "MTK": "Quadratmeter",
-    "MTQ": "Kubikmeter",
-    "LTR": "Liter",
-    "KWH": "Kilowattstunde",
-    "XPK": "Packung",
+    "C62": "piece",
+    "H87": "piece (H87)",
+    "HUR": "hour",
+    "MIN": "minute",
+    "DAY": "day",
+    "WEE": "week",
+    "MON": "month",
+    "ANN": "year",
+    "LS": "lump sum",
+    "SET": "set",
+    "PR": "pair",
+    "KGM": "kilogram",
+    "GRM": "gram",
+    "TNE": "tonne",
+    "MTR": "metre",
+    "KMT": "kilometre",
+    "MTK": "square metre",
+    "MTQ": "cubic metre",
+    "LTR": "litre",
+    "KWH": "kilowatt hour",
+    "XPK": "package",
 }
 
-# --- Zahlungsarten (UNTDID 4461, Auszug) --------------------------------------
+# --- Payment means (UNTDID 4461, excerpt) ---------------------------------------
 PAYMENT_MEANS: dict[str, str] = {
-    "58": "SEPA-Überweisung",
-    "30": "Überweisung (nicht SEPA)",
-    "10": "Barzahlung",
-    "48": "Kartenzahlung",
-    "1": "Nicht festgelegt",
+    "58": "SEPA credit transfer",
+    "59": "SEPA direct debit",
+    "30": "Credit transfer (non-SEPA)",
+    "10": "Cash",
+    "48": "Bank card",
+    "1": "Not defined",
 }
 PAYMENT_MEANS_NEED_IBAN = {"58", "30"}
+PAYMENT_MEANS_DIRECT_DEBIT = {"59"}
 
-# --- Länder (ISO 3166-1 alpha-2, Auszug) --------------------------------------
+# --- Countries (ISO 3166-1 alpha-2, excerpt) -------------------------------------
 COUNTRIES: dict[str, str] = {
-    "DE": "Deutschland",
-    "AT": "Österreich",
-    "CH": "Schweiz",
+    "DE": "Germany",
+    "AT": "Austria",
+    "CH": "Switzerland",
     "LI": "Liechtenstein",
-    "BE": "Belgien",
-    "BG": "Bulgarien",
-    "CY": "Zypern",
-    "CZ": "Tschechien",
-    "DK": "Dänemark",
-    "EE": "Estland",
-    "ES": "Spanien",
-    "FI": "Finnland",
-    "FR": "Frankreich",
-    "GR": "Griechenland",
-    "HR": "Kroatien",
-    "HU": "Ungarn",
-    "IE": "Irland",
-    "IT": "Italien",
-    "LT": "Litauen",
-    "LU": "Luxemburg",
-    "LV": "Lettland",
+    "BE": "Belgium",
+    "BG": "Bulgaria",
+    "CY": "Cyprus",
+    "CZ": "Czechia",
+    "DK": "Denmark",
+    "EE": "Estonia",
+    "ES": "Spain",
+    "FI": "Finland",
+    "FR": "France",
+    "GR": "Greece",
+    "HR": "Croatia",
+    "HU": "Hungary",
+    "IE": "Ireland",
+    "IT": "Italy",
+    "LT": "Lithuania",
+    "LU": "Luxembourg",
+    "LV": "Latvia",
     "MT": "Malta",
-    "NL": "Niederlande",
-    "PL": "Polen",
+    "NL": "Netherlands",
+    "PL": "Poland",
     "PT": "Portugal",
-    "RO": "Rumänien",
-    "SE": "Schweden",
-    "SI": "Slowenien",
-    "SK": "Slowakei",
-    "NO": "Norwegen",
-    "GB": "Vereinigtes Königreich",
-    "US": "Vereinigte Staaten",
+    "RO": "Romania",
+    "SE": "Sweden",
+    "SI": "Slovenia",
+    "SK": "Slovakia",
+    "NO": "Norway",
+    "GB": "United Kingdom",
+    "US": "United States",
 }
 
 EU_COUNTRIES = {
@@ -152,7 +175,7 @@ EU_COUNTRIES = {
     "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
 }
 
-# Präfix der USt-IdNr. je Land (Griechenland nutzt "EL")
+# Prefix of the VAT identification number per country (Greece uses "EL")
 VAT_ID_PREFIX = {c: c for c in EU_COUNTRIES} | {"GR": "EL"}
 
 CURRENCIES = ["EUR"]

@@ -1,4 +1,4 @@
-"""Selbsttest (wird auch gegen die gebaute EXE ausgeführt)."""
+"""Self-test (also run against the built EXE)."""
 
 from tests.conftest import needs_schematron
 
@@ -10,7 +10,7 @@ def test_selftest_ok(qapp, tmp_path):
     out = tmp_path / "selftest.pdf"
     assert selftest(out) == 0
     log = (tmp_path / "selftest.pdf.log").read_text(encoding="utf-8")
-    assert "Ergebnis: OK" in log and out.exists()
+    assert "Result: OK" in log and out.exists()
 
 
 def test_selftest_reports_exception(qapp, tmp_path, monkeypatch):
@@ -18,11 +18,11 @@ def test_selftest_reports_exception(qapp, tmp_path, monkeypatch):
     from autoferd.gui import selftest
 
     def boom(*a, **k):
-        raise RuntimeError("Absichtlicher Fehler")
+        raise RuntimeError("Intentional error")
 
     monkeypatch.setattr(autoferd.builder, "build_to_file", boom)
     assert selftest(tmp_path / "x.pdf") == 3
-    assert "Absichtlicher Fehler" in (tmp_path / "x.pdf.log").read_text(encoding="utf-8")
+    assert "Intentional error" in (tmp_path / "x.pdf.log").read_text(encoding="utf-8")
 
 
 def test_main_selftest_dispatch(qapp, tmp_path, monkeypatch):

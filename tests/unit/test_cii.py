@@ -1,4 +1,4 @@
-"""XML-Erzeugung (UN/CEFACT CII D16B)."""
+"""XML generation (UN/CEFACT CII D16B)."""
 
 from datetime import date
 from decimal import Decimal as D
@@ -6,10 +6,15 @@ from decimal import Decimal as D
 import pytest
 from lxml import etree
 
-from autoferd.cii import NS, _number, build_xml
+from autoferd.cii import NS, _number, build_xml, cash_discount_line, payment_terms_text
 from autoferd.codes import BUSINESS_PROCESS_PEPPOL, PROFILES
-from autoferd.model import LineItem
-from autoferd.samples import sample_reverse_charge, sample_xrechnung
+from autoferd.model import Address, AllowanceCharge, LineItem, Party
+from autoferd.samples import (
+    sample_direct_debit,
+    sample_en,
+    sample_reverse_charge,
+    sample_xrechnung,
+)
 from autoferd.validate import check_xsd
 
 
@@ -95,7 +100,7 @@ class TestLines:
         assert text(first, ".//ram:ApplicableTradeTax/ram:RateApplicablePercent") == "19"
         assert text(first, ".//ram:LineTotalAmount") == "995.00"
         second = lines[1]
-        assert second.find(".//ram:SellerAssignedID", NS) is None  # ohne Art.-Nr.
+        assert second.find(".//ram:SellerAssignedID", NS) is None  # no item number
         assert second.find(".//ram:SpecifiedTradeProduct/ram:Description", NS) is None
         assert text(second, ".//ram:BilledQuantity") == "3.5"
 
@@ -125,7 +130,7 @@ class TestParties:
         assert text(b, "ram:Name") == "Beispiel Handel AG"
         assert text(b, "ram:PostalTradeAddress/ram:LineTwo") == "Gebäude B"
         assert text(b, "ram:SpecifiedTaxRegistration/ram:ID") == "DE987654321"
-        # Steuernummer (FC) gibt es nur beim Verkäufer
+        # the tax number (FC) exists for the seller only
         assert b.find("ram:SpecifiedTaxRegistration/ram:ID[@schemeID='FC']", NS) is None
 
     def test_vat_id_normalised(self, invoice):
@@ -244,7 +249,7 @@ class TestSettlement:
 
 
 class TestSchemaVariants:
-    """Viele Kombinationen optionaler Felder müssen XSD-gültig bleiben (Elementreihenfolge)."""
+    """Many combinations of optional fields must stay XSD-valid (element order)."""
 
     @pytest.mark.parametrize("mutate", [
         lambda i: None,
@@ -271,6 +276,16 @@ class TestSchemaVariants:
         lambda i: setattr(i.items[0], "vat_category", "E"),
         lambda i: [setattr(x, "vat_category", "O") for x in i.items],
         lambda i: setattr(i, "profile", "XRECHNUNG"),
+        lambda i: setattr(i, "allowances_charges", [AllowanceCharge(False, D("5"), "Rabatt")]),
+        lambda i: setattr(i, "allowances_charges", [AllowanceCharge(True, D("5"), "Versand")]),
+        lambda i: (setattr(i, "cash_discount_percent", D("2")),
+                   setattr(i, "cash_discount_days", 7)),
+        lambda i: (setattr(i, "payment_means", "59"), setattr(i, "mandate_reference", "M1"),
+                   setattr(i, "creditor_id", "DE98ZZZ09999999999"),
+                   setattr(i, "debtor_iban", "DE75512108001245126199")),
+        lambda i: setattr(i, "ship_to", Party(name="Lager",
+                                              address=Address("Weg 1", "", "1", "X", "DE"))),
+        lambda i: setattr(i, "language", "en"),
     ], ids=lambda f: "")
     def test_xsd_valid(self, invoice, mutate):
         mutate(invoice)
@@ -282,3 +297,105 @@ class TestSchemaVariants:
     def test_xrechnung_sample(self):
         root = parse(sample_xrechnung())
         assert text(root, ".//ram:BuyerReference") == "04011000-12345-34"
+
+
+
+class TestAllowancesCharges:
+    def test_elements(self):
+        root = parse(sample_direct_debit())
+        acs = find_all(root, f"{SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge")
+        got = [(text(a, "ram:ChargeIndicator/udt:Indicator"), text(a, "ram:ActualAmount"),
+                text(a, "ram:Reason"), text(a, "ram:CategoryTradeTax/ram:CategoryCode"),
+                text(a, "ram:CategoryTradeTax/ram:RateApplicablePercent")) for a in acs]
+        assert got == [("false", "50.00", "Treuerabatt", "S", "19"),
+                       ("true", "12.50", "Versandkosten", "S", "19")]
+
+    def test_summation(self):
+        root = parse(sample_direct_debit())
+        assert text(root, f"{SUMMATION}/ram:AllowanceTotalAmount") == "50.00"
+        assert text(root, f"{SUMMATION}/ram:ChargeTotalAmount") == "12.50"
+        line_total = D(text(root, f"{SUMMATION}/ram:LineTotalAmount"))
+        assert D(text(root, f"{SUMMATION}/ram:TaxBasisTotalAmount")) == line_total - D("37.50")
+
+    def test_no_totals_without_allowances(self, invoice):
+        root = parse(invoice)
+        assert root.find(f"{SUMMATION}/ram:AllowanceTotalAmount", NS) is None
+        assert root.find(f"{SUMMATION}/ram:ChargeTotalAmount", NS) is None
+
+    def test_only_charge(self, invoice):
+        invoice.allowances_charges = [AllowanceCharge(True, D("4.90"), "Versand")]
+        root = parse(invoice)
+        assert text(root, f"{SUMMATION}/ram:ChargeTotalAmount") == "4.90"
+        assert root.find(f"{SUMMATION}/ram:AllowanceTotalAmount", NS) is None
+
+    def test_category_o_without_rate(self, invoice):
+        invoice.items = [LineItem("x", quantity=D("1"), unit_price=D("50"), vat_category="O")]
+        invoice.allowances_charges = [AllowanceCharge(False, D("5"), "Rabatt", "O")]
+        ac = parse(invoice).find(f"{SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge", NS)
+        assert ac.find("ram:CategoryTradeTax/ram:RateApplicablePercent", NS) is None
+
+
+class TestDirectDebit:
+    def test_elements(self):
+        root = parse(sample_direct_debit())
+        stl = root.find(SETTLEMENT, NS)
+        assert text(stl, "ram:CreditorReferenceID") == "DE98ZZZ09999999999"
+        assert stl[0].tag.endswith("CreditorReferenceID")      # first child (XSD order)
+        pm = stl.find("ram:SpecifiedTradeSettlementPaymentMeans", NS)
+        assert text(pm, "ram:TypeCode") == "59"
+        assert text(pm, "ram:PayerPartyDebtorFinancialAccount/ram:IBANID") == \
+            "DE75512108001245126199"
+        assert pm.find("ram:PayeePartyCreditorFinancialAccount", NS) is None
+        assert text(stl, "ram:SpecifiedTradePaymentTerms/ram:DirectDebitMandateID") == \
+            "MANDAT-2026-117"
+
+    def test_direct_debit_fields_ignored_for_credit_transfer(self, invoice):
+        invoice.mandate_reference, invoice.creditor_id = "M-1", "DE98ZZZ09999999999"
+        invoice.debtor_iban = "DE75512108001245126199"
+        root = parse(invoice)
+        assert root.find(f"{SETTLEMENT}/ram:CreditorReferenceID", NS) is None
+        assert root.find(".//ram:PayerPartyDebtorFinancialAccount", NS) is None
+        assert root.find(".//ram:DirectDebitMandateID", NS) is None
+
+
+class TestCashDiscount:
+    def test_line_syntax(self, invoice):
+        invoice.cash_discount_percent, invoice.cash_discount_days = D("2"), 14
+        assert cash_discount_line(invoice) == "#SKONTO#TAGE=14#PROZENT=2.00#"
+
+    def test_no_line_without_discount(self, invoice):
+        assert cash_discount_line(invoice) == ""
+        assert payment_terms_text(invoice) == "Zahlbar innerhalb von 14 Tagen ohne Abzug."
+
+    def test_terms_text_ends_with_line_feed(self, invoice):
+        invoice.cash_discount_percent, invoice.cash_discount_days = D("3"), 7
+        assert payment_terms_text(invoice) == (
+            "Zahlbar innerhalb von 14 Tagen ohne Abzug.\n#SKONTO#TAGE=7#PROZENT=3.00#\n")
+
+    def test_discount_only(self, invoice):
+        invoice.payment_terms = ""
+        invoice.cash_discount_percent, invoice.cash_discount_days = D("2"), 10
+        terms = parse(invoice).find(f"{SETTLEMENT}/ram:SpecifiedTradePaymentTerms", NS)
+        assert text(terms, "ram:Description") == "#SKONTO#TAGE=10#PROZENT=2.00#\n"
+
+
+class TestShipTo:
+    def test_explicit_delivery_address(self):
+        ship = parse(sample_direct_debit()).find(".//ram:ShipToTradeParty", NS)
+        assert text(ship, "ram:Name") == "Beispiel Handel AG – Lager Nord"
+        assert text(ship, "ram:PostalTradeAddress/ram:CityName") == "Hamburg"
+
+    def test_no_ship_to_with_delivery_date_and_without_address(self, invoice):
+        assert parse(invoice).find(".//ram:ShipToTradeParty", NS) is None
+
+    def test_name_falls_back_to_buyer(self, invoice):
+        invoice.ship_to = Party(address=Address("Hafen 1", "", "20457", "Hamburg", "DE"))
+        ship = parse(invoice).find(".//ram:ShipToTradeParty", NS)
+        assert text(ship, "ram:Name") == "Beispiel Handel AG"
+
+
+class TestLanguage:
+    def test_exemption_reason_in_english(self):
+        tax = parse(sample_en()).find(f"{SETTLEMENT}/ram:ApplicableTradeTax", NS)
+        assert text(tax, "ram:ExemptionReason") == (
+            "Reverse charge: the recipient of the service is liable for VAT")

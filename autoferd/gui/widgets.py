@@ -1,9 +1,10 @@
-"""Wiederverwendbare Formular-Bausteine der Oberfläche."""
+"""Reusable form widgets of the user interface."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from html import escape
 
 from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtGui import QColor, QPixmap
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
 from .. import logo as logo_mod
 from ..codes import COUNTRIES
 from ..design import PLACEHOLDERS, is_valid_color
+from ..i18n import get_language, tr
 from ..model import DEFAULT_ACCENT, Address, BankAccount, Design, Logo, Party
 
 
@@ -44,15 +46,17 @@ def from_qdate(value: QDate) -> date:
 def make_date_edit(value: date | None = None) -> QDateEdit:
     edit = QDateEdit()
     edit.setCalendarPopup(True)
-    edit.setDisplayFormat("dd.MM.yyyy")
+    edit.setDisplayFormat("dd.MM.yyyy" if get_language() == "de" else "yyyy-MM-dd")
     edit.setDate(to_qdate(value or date.today()))
     return edit
 
 
 def make_combo(options: dict[str, str], show_code: bool = True) -> QComboBox:
+    """Combo box of code-list entries; labels are translated into the UI language."""
     combo = QComboBox()
     for code, label in options.items():
-        combo.addItem(f"{code} – {label}" if show_code else label, code)
+        text = tr(label)
+        combo.addItem(f"{code} – {text}" if show_code else text, code)
     return combo
 
 
@@ -63,12 +67,13 @@ def set_combo(combo: QComboBox, code: str) -> None:
 
 
 class OptionalDate(QWidget):
-    """Datumsfeld mit Häkchen „angeben“ (für optionale Datumsangaben)."""
+    """Date field with a "specify" check box (for optional dates)."""
 
     changed = Signal()
 
-    def __init__(self, label: str = "angeben", parent=None):
+    def __init__(self, label: str | None = None, parent=None):
         super().__init__(parent)
+        label = label if label is not None else tr("specify")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.check = QCheckBox(label)
@@ -90,7 +95,7 @@ class OptionalDate(QWidget):
 
 
 class PartyForm(QGroupBox):
-    """Eingabe einer Partei (Rechnungssteller oder Empfänger)."""
+    """Input of a party (seller or buyer)."""
 
     changed = Signal()
 
@@ -111,42 +116,43 @@ class PartyForm(QGroupBox):
             form.addRow(label, w)
             return w
 
-        line("name", "Firma / Name *", "z. B. Muster GmbH", "BT-27 / BT-44")
-        line("contact_name", "Ansprechpartner" + (" (XRechnung *)" if seller else ""),
-             "Vor- und Nachname", "BT-41 / BT-56")
-        line("address.line1", "Straße, Nr. *", "", "BT-35 / BT-50")
-        line("address.line2", "Adresszusatz", "", "BT-36 / BT-51")
+        line("name", tr("Company / name *"), tr("e.g. Muster GmbH"), "BT-27 / BT-44")
+        line("contact_name", tr("Contact person") + (" (XRechnung *)" if seller else ""),
+             tr("First and last name"), "BT-41 / BT-56")
+        line("address.line1", tr("Street, no. *"), "", "BT-35 / BT-50")
+        line("address.line2", tr("Address line 2"), "", "BT-36 / BT-51")
 
         row = QWidget()
         rlay = QHBoxLayout(row)
         rlay.setContentsMargins(0, 0, 0, 0)
         self.fields["address.postcode"] = QLineEdit()
-        self.fields["address.postcode"].setPlaceholderText("PLZ")
+        self.fields["address.postcode"].setPlaceholderText(tr("Postcode"))
         self.fields["address.postcode"].setMaximumWidth(90)
         self.fields["address.city"] = QLineEdit()
-        self.fields["address.city"].setPlaceholderText("Ort")
+        self.fields["address.city"].setPlaceholderText(tr("City"))
         for key in ("address.postcode", "address.city"):
             self.fields[key].textChanged.connect(self.changed)
         rlay.addWidget(self.fields["address.postcode"])
         rlay.addWidget(self.fields["address.city"], 1)
-        form.addRow("PLZ, Ort *", row)
+        form.addRow(tr("Postcode, city *"), row)
 
         country = make_combo(COUNTRIES)
         country.currentIndexChanged.connect(self.changed)
         self.fields["address.country"] = country
-        form.addRow("Land *", country)
+        form.addRow(tr("Country *"), country)
 
-        line("vat_id", "USt-IdNr. / UID", "z. B. DE123456789 / ATU12345678", "BT-31 / BT-48")
+        line("vat_id", tr("VAT ID"), tr("e.g. DE123456789 / ATU12345678"), "BT-31 / BT-48")
         if seller:
-            line("tax_number", "Steuernummer", "z. B. 30/123/45678",
-                 "BT-32 – alternativ zur USt-IdNr. (Deutschland)")
-        line("legal_id", "Registernummer", "z. B. HRB 12345 B / FN 123456 a", "BT-30 / BT-47")
-        line("party_id", "Lieferantennr." if seller else "Kundennummer", "",
-             "BT-29 / BT-46 – Kennung der Partei")
-        line("email", "E-Mail (XRechnung *)", "rechnung@firma.de",
-             "Elektronische Adresse BT-34 / BT-49")
+            line("tax_number", tr("Tax number"), tr("e.g. 30/123/45678"),
+                 tr("BT-32 – alternative to the VAT ID (Germany)"))
+        line("legal_id", tr("Register number"), tr("e.g. HRB 12345 B / FN 123456 a"),
+             "BT-30 / BT-47")
+        line("party_id", tr("Supplier no.") if seller else tr("Customer number"), "",
+             tr("BT-29 / BT-46 – identifier of the party"))
+        line("email", tr("E-mail (XRechnung *)"), tr("invoice@company.example"),
+             tr("Electronic address BT-34 / BT-49"))
         if seller:
-            line("phone", "Telefon (XRechnung *)", "+49 …", "BT-42")
+            line("phone", tr("Phone (XRechnung *)"), "+49 …", "BT-42")
 
     def value(self) -> Party:
         f = self.fields
@@ -181,16 +187,62 @@ class PartyForm(QGroupBox):
             f["phone"].setText(p.phone)
 
 
+class DeliveryAddressForm(QGroupBox):
+    """Optional deliver-to address (BG-13) that differs from the buyer's address."""
+
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(tr("Different delivery address"), parent)
+        self.setCheckable(True)
+        self.setChecked(False)
+        self.setToolTip(tr("BG-13 – only needed if goods are delivered to another address"))
+        form = QFormLayout(self)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.fields: dict[str, QWidget] = {}
+        for key, label in (("name", tr("Name")), ("address.line1", tr("Street, no.")),
+                           ("address.line2", tr("Address line 2")),
+                           ("address.postcode", tr("Postcode")), ("address.city", tr("City"))):
+            w = QLineEdit()
+            w.textChanged.connect(self.changed)
+            self.fields[key] = w
+            form.addRow(label, w)
+        country = make_combo(COUNTRIES)
+        country.currentIndexChanged.connect(self.changed)
+        self.fields["address.country"] = country
+        form.addRow(tr("Country"), country)
+        self.toggled.connect(self.changed)
+
+    def value(self) -> Party:
+        if not self.isChecked():
+            return Party()
+        f = self.fields
+        return Party(name=f["name"].text(), address=Address(
+            line1=f["address.line1"].text(), line2=f["address.line2"].text(),
+            postcode=f["address.postcode"].text(), city=f["address.city"].text(),
+            country=f["address.country"].currentData()))
+
+    def set_value(self, p: Party) -> None:
+        f = self.fields
+        f["name"].setText(p.name)
+        f["address.line1"].setText(p.address.line1)
+        f["address.line2"].setText(p.address.line2)
+        f["address.postcode"].setText(p.address.postcode)
+        f["address.city"].setText(p.address.city)
+        set_combo(f["address.country"], p.address.country or "DE")
+        self.setChecked(not p.is_empty)
+
+
 class BankForm(QGroupBox):
     changed = Signal()
 
     def __init__(self, parent=None):
-        super().__init__("Bankverbindung", parent)
+        super().__init__(tr("Bank account"), parent)
         form = QFormLayout(self)
         self.fields: dict[str, QLineEdit] = {}
         for key, label, ph in (("iban", "IBAN", "DE.. / AT.."), ("bic", "BIC", ""),
-                               ("account_name", "Kontoinhaber", ""),
-                               ("bank_name", "Bank", "")):
+                               ("account_name", tr("Account holder"), ""),
+                               ("bank_name", tr("Bank"), "")):
             w = QLineEdit()
             w.setPlaceholderText(ph)
             w.textChanged.connect(self.changed)
@@ -206,13 +258,13 @@ class BankForm(QGroupBox):
 
 
 class LogoForm(QGroupBox):
-    """Firmenlogo: Auswahl, Vorschau, Position und Breite."""
+    """Company logo: selection, preview, position and width."""
 
     changed = Signal()
     PREVIEW_W, PREVIEW_H = 260, 90
 
     def __init__(self, parent=None):
-        super().__init__("Logo auf der Rechnung", parent)
+        super().__init__(tr("Logo on the invoice"), parent)
         self._data = ""
         self._filename = ""
         lay = QVBoxLayout(self)
@@ -230,9 +282,9 @@ class LogoForm(QGroupBox):
         lay.addWidget(self.info)
 
         buttons = QHBoxLayout()
-        self.choose_button = QPushButton("Logo wählen…")
+        self.choose_button = QPushButton(tr("Choose logo…"))
         self.choose_button.clicked.connect(self.choose_file)
-        self.remove_button = QPushButton("Entfernen")
+        self.remove_button = QPushButton(tr("Remove"))
         self.remove_button.clicked.connect(self.clear)
         buttons.addWidget(self.choose_button)
         buttons.addWidget(self.remove_button)
@@ -241,21 +293,21 @@ class LogoForm(QGroupBox):
         form = QFormLayout()
         self.position = QComboBox()
         for code, label in logo_mod.POSITIONS.items():
-            self.position.addItem(f"oben {label}", code)
+            self.position.addItem(tr("top {side}", side=tr(label)), code)
         self.position.currentIndexChanged.connect(self.changed)
-        form.addRow("Position", self.position)
+        form.addRow(tr("Position"), self.position)
         self.width = QSpinBox()
         self.width.setRange(int(logo_mod.MIN_WIDTH_MM), int(logo_mod.MAX_WIDTH_MM))
         self.width.setSuffix(" mm")
         self.width.setValue(45)
-        self.width.setToolTip("Gewünschte Breite. Die Höhe ergibt sich aus dem Seitenverhältnis "
-                              "und ist begrenzt (links 26 mm, rechts 16 mm).")
+        self.width.setToolTip(tr("Requested width. The height follows from the aspect ratio "
+                                 "and is limited (left 26 mm, right 16 mm)."))
         self.width.valueChanged.connect(self.changed)
-        form.addRow("Breite", self.width)
+        form.addRow(tr("Width"), self.width)
         lay.addLayout(form)
         self._refresh()
 
-    # ------------------------------------------------------------ Daten
+    # ------------------------------------------------------------ data
     def value(self) -> Logo:
         return Logo(data=self._data, filename=self._filename,
                     position=self.position.currentData(), width_mm=Decimal(self.width.value()))
@@ -267,7 +319,7 @@ class LogoForm(QGroupBox):
         self._refresh()
 
     def load_file(self, path: str) -> None:
-        """Lädt und normalisiert ein Bild (wirft LogoError)."""
+        """Load and normalise an image (raises LogoError)."""
         logo = logo_mod.logo_from_file(path)
         self._data, self._filename = logo.data, logo.filename
         self._refresh()
@@ -279,15 +331,16 @@ class LogoForm(QGroupBox):
         self.changed.emit()
 
     def choose_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Logo wählen", "", logo_mod.FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose logo"), "",
+                                              logo_mod.file_filter())
         if not path:
             return
         try:
             self.load_file(path)
         except logo_mod.LogoError as exc:
-            QMessageBox.warning(self, "Logo", str(exc))
+            QMessageBox.warning(self, tr("Logo"), str(exc))
 
-    # ------------------------------------------------------------ Anzeige
+    # ------------------------------------------------------------ display
     def _refresh(self) -> None:
         has_logo = bool(self._data)
         self.remove_button.setEnabled(has_logo)
@@ -295,15 +348,15 @@ class LogoForm(QGroupBox):
         self.width.setEnabled(has_logo)
         if not has_logo:
             self.preview.setPixmap(QPixmap())
-            self.preview.setText("Kein Logo")
-            self.info.setText("PNG, JPEG, GIF, BMP, WebP oder TIFF. Transparenz und Farben "
-                              "werden automatisch PDF/A-tauglich umgewandelt.")
+            self.preview.setText(tr("No logo"))
+            self.info.setText(tr("PNG, JPEG, GIF, BMP, WebP or TIFF. Transparency and colours "
+                                 "are converted to PDF/A automatically."))
             return
         try:
             png = logo_mod.logo_png(Logo(data=self._data))
         except logo_mod.LogoError as exc:
             self.preview.setPixmap(QPixmap())
-            self.preview.setText("Logo ungültig")
+            self.preview.setText(tr("Invalid logo"))
             self.info.setText(str(exc))
             return
         pixmap = QPixmap()
@@ -316,13 +369,13 @@ class LogoForm(QGroupBox):
 
 
 COLOR_PRESETS = {
-    "Blau": "#214D87", "Petrol": "#00707A", "Grün": "#1B7A2F", "Rot": "#B41E2D",
-    "Orange": "#C8641E", "Violett": "#5B3A8C", "Anthrazit": "#333F48",
+    "Blue": "#214D87", "Petrol": "#00707A", "Green": "#1B7A2F", "Red": "#B41E2D",
+    "Orange": "#C8641E", "Violet": "#5B3A8C", "Anthracite": "#333F48",
 }
 
 
 class DesignForm(QWidget):
-    """Gestaltung des Sichtteils: Akzentfarbe, Einleitung, Schlusstext, Fußzeile."""
+    """Design of the visual invoice: accent colour, introduction, closing text, footer."""
 
     changed = Signal()
 
@@ -330,12 +383,12 @@ class DesignForm(QWidget):
         super().__init__(parent)
         lay = QVBoxLayout(self)
 
-        color_box = QGroupBox("Akzentfarbe (Titel, Tabellenkopf, Linien, Firmenname)")
+        color_box = QGroupBox(tr("Accent colour (title, table header, lines, company name)"))
         cl = QVBoxLayout(color_box)
         row = QHBoxLayout()
         self.swatch = QPushButton()
         self.swatch.setFixedSize(46, 28)
-        self.swatch.setToolTip("Farbe auswählen…")
+        self.swatch.setToolTip(tr("Choose colour…"))
         self.swatch.clicked.connect(self.choose_color)
         self.color_edit = QLineEdit(DEFAULT_ACCENT)
         self.color_edit.setMaxLength(7)
@@ -348,7 +401,7 @@ class DesignForm(QWidget):
         cl.addLayout(row)
         presets = QHBoxLayout()
         for label, value in COLOR_PRESETS.items():
-            b = QPushButton(label)
+            b = QPushButton(tr(label))
             b.setStyleSheet(f"color: white; background: {value}; padding: 3px 8px;")
             b.clicked.connect(lambda _=False, v=value: self.color_edit.setText(v))
             presets.addWidget(b)
@@ -356,30 +409,30 @@ class DesignForm(QWidget):
         cl.addLayout(presets)
         lay.addWidget(color_box)
 
-        text_box = QGroupBox("Texte auf der Rechnung (nur Sichtteil, nicht im XML)")
+        text_box = QGroupBox(tr("Texts on the invoice (visual part only, not in the XML)"))
         form = QFormLayout(text_box)
         self.intro = QPlainTextEdit()
-        self.intro.setPlaceholderText("z. B. Sehr geehrte Damen und Herren,\nfür unsere "
-                                      "Leistungen berechnen wir Ihnen:")
+        self.intro.setPlaceholderText(tr("e.g. Dear Sir or Madam,\nfor our services we "
+                                         "charge you as follows:"))
         self.intro.setMaximumHeight(80)
-        form.addRow("Einleitung", self.intro)
+        form.addRow(tr("Introduction"), self.intro)
         self.closing = QPlainTextEdit()
-        self.closing.setPlaceholderText("z. B. Mit freundlichen Grüßen\n{ansprechpartner}")
+        self.closing.setPlaceholderText(tr("e.g. Kind regards\n{contact}"))
         self.closing.setMaximumHeight(80)
-        form.addRow("Schlusstext", self.closing)
+        form.addRow(tr("Closing text"), self.closing)
         self.footer = QLineEdit()
-        self.footer.setPlaceholderText("z. B. Geschäftsführung: Erika Mustermann · "
-                                       "Amtsgericht Berlin HRB 123456")
-        form.addRow("Zusätzliche Fußzeile", self.footer)
-        entries = [f"<b>{k}</b> {v}" for k, v in PLACEHOLDERS.items()]
-        # feste Zeilen statt Umbruch: Qt überschätzt sonst die Höhe im Formular
+        self.footer.setPlaceholderText(tr("e.g. Managing director: Erika Mustermann · "
+                                          "Local court Berlin HRB 123456"))
+        form.addRow(tr("Additional footer line"), self.footer)
+        entries = [f"<b>{k}</b> {escape(tr(v))}" for k, v in PLACEHOLDERS.items()]
+        # fixed lines instead of word wrap: Qt would otherwise overestimate the height
         lines = [" · ".join(entries[i:i + 3]) for i in range(0, len(entries), 3)]
-        help_text = QLabel("Platzhalter: " + "<br>".join(lines))
+        help_text = QLabel(escape(tr("Placeholders:")) + " " + "<br>".join(lines))
         help_text.setObjectName("Hint")
         form.addRow("", help_text)
         lay.addWidget(text_box)
 
-        reset = QPushButton("Gestaltung zurücksetzen")
+        reset = QPushButton(tr("Reset design"))
         reset.clicked.connect(lambda: self.set_value(Design()))
         row2 = QHBoxLayout()
         row2.addWidget(reset)
@@ -406,7 +459,7 @@ class DesignForm(QWidget):
     def choose_color(self) -> None:
         current = QColor(self.color_edit.text()) if is_valid_color(self.color_edit.text()) \
             else QColor(DEFAULT_ACCENT)
-        color = QColorDialog.getColor(current, self, "Akzentfarbe wählen")
+        color = QColorDialog.getColor(current, self, tr("Choose accent colour"))
         if color.isValid():
             self.color_edit.setText(color.name().upper())
 
@@ -415,5 +468,6 @@ class DesignForm(QWidget):
         shown = text.strip() if valid else DEFAULT_ACCENT
         self.swatch.setStyleSheet(f"background: {shown}; border: 1px solid #888;")
         self.color_edit.setStyleSheet("" if valid else "border: 1px solid #d00; color: #d00;")
-        self.color_edit.setToolTip("" if valid else "Farbwert im Format #RRGGBB, z. B. #214D87")
+        self.color_edit.setToolTip(
+            "" if valid else tr("Colour in the format #RRGGBB, e.g. #214D87"))
         self.changed.emit()

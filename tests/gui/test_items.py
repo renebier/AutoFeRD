@@ -1,11 +1,11 @@
-"""Positionstabelle mit Live-Berechnung."""
+"""Invoice line table and allowances/charges with live totals (German UI)."""
 
 from decimal import Decimal as D
 
 import pytest
 
-from autoferd.model import LineItem
-from autoferd.samples import sample_de, sample_reverse_charge
+from autoferd.model import AllowanceCharge, LineItem
+from autoferd.samples import sample_de, sample_direct_debit, sample_reverse_charge
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def test_german_number_input(items):
 def test_invalid_number_marked_and_strict_raises(items):
     m = cols()
     items.add_row()
-    items.table.item(0, m.C_QTY).setText("viel")
+    items.table.item(0, m.C_QTY).setText("lots")
     assert items.table.item(0, m.C_QTY).toolTip() == "Keine gültige Zahl"
     assert items.table.item(0, m.C_NET).text() == "?"
     with pytest.raises(ValueError, match="Position 1"):
@@ -117,7 +117,7 @@ def test_remove_duplicate_move(items):
     items.table.selectRow(2)
     items.move_row(-1)
     assert [i.name for i in items.items()] == ["A", "A", "B"]
-    items.move_row(-5)  # außerhalb – keine Änderung
+    items.move_row(-5)  # out of range – no change
     items.table.selectRow(0)
     items.remove_row()
     assert [i.name for i in items.items()] == ["A", "B"]
@@ -148,3 +148,79 @@ def test_changed_signal(items):
     items.changed.connect(lambda: calls.append(1))
     items.add_row()
     assert calls
+
+
+def test_english_number_format(items):
+    from autoferd.i18n import set_language
+
+    set_language("en")
+    m = cols()
+    items.add_row()
+    items.table.item(0, m.C_QTY).setText("1,000.5")
+    items.table.item(0, m.C_PRICE).setText("2.25")
+    assert items.items()[0].quantity == D("1000.5")
+    assert items.table.item(0, m.C_NET).text() == "€2,251.13"
+
+
+class TestAllowancesCharges:
+    def test_roundtrip(self, items):
+        data = sample_direct_debit().allowances_charges
+        items.set_allowances_charges(data)
+        assert items.allowances_charges() == data
+        assert items.allowances.table.rowCount() == 2
+
+    def test_add_buttons(self, items):
+        from PySide6.QtWidgets import QPushButton
+
+        buttons = {b.text(): b for b in items.allowances.findChildren(QPushButton)}
+        buttons["＋ Nachlass"].click()
+        buttons["＋ Zuschlag"].click()
+        got = items.allowances_charges(strict=False)
+        assert [ac.is_charge for ac in got] == [False, True]
+        assert all(ac.vat_rate == D("19") for ac in got)
+
+    def test_invalid_amount(self, items):
+        from autoferd.gui.items import A_AMOUNT, INVALID
+
+        items.set_allowances_charges([AllowanceCharge(False, D("5"), "Rabatt")])
+        cell = items.allowances.table.item(0, A_AMOUNT)
+        cell.setText("abc")
+        assert cell.background() == INVALID
+        with pytest.raises(ValueError, match="Nachlass/Zuschlag 1"):
+            items.allowances_charges()
+        assert items.allowances_charges(strict=False)[0].amount == D("0")
+
+    def test_category_rules(self, items):
+        from autoferd.gui.items import A_CAT, A_RATE
+        from autoferd.gui.widgets import set_combo
+
+        items.set_allowances_charges([AllowanceCharge(True, D("5"), "Pfand")])
+        set_combo(items.allowances.table.cellWidget(0, A_CAT), "O")
+        assert items.allowances.table.item(0, A_RATE).text() == "–"
+        assert items.allowances_charges()[0].vat_rate == D("0")
+
+    def test_category_shows_reason_field(self, items):
+        items.set_items(sample_de().items)
+        items.set_allowances_charges([AllowanceCharge(True, D("5"), "x", "E")])
+        assert not items.reason_edits["E"].isHidden()
+
+    def test_remove(self, items):
+        items.set_allowances_charges(sample_direct_debit().allowances_charges)
+        items.allowances.table.selectRow(0)
+        items.allowances.remove_row()
+        assert [ac.is_charge for ac in items.allowances_charges()] == [True]
+
+    def test_totals_show_allowances(self, items):
+        from autoferd.calc import compute
+
+        items.show_totals(compute(sample_direct_debit()))
+        html = items.totals_label.text()
+        assert "Nachlässe" in html and "Zuschläge" in html and "Summe Positionen" in html
+
+
+def test_reason_placeholder_follows_seller_country(items):
+    items.set_seller_country("AT", "de")
+    assert "UStG" in items.reason_edits["E"].placeholderText()
+    assert "§ 6 Abs. 1 Z 27" in items.reason_edits["E"].placeholderText()
+    items.set_seller_country("DE", "en")
+    assert items.reason_edits["E"].placeholderText().startswith("No VAT is charged")

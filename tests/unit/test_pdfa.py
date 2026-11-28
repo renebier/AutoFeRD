@@ -1,4 +1,4 @@
-"""PDF/A-3-Aufbereitung und Einbettung des XML."""
+"""PDF/A-3 conversion and embedding of the XML."""
 
 import io
 from datetime import datetime, timedelta, timezone
@@ -108,6 +108,13 @@ class TestZugferdPdf:
         assert zugferd.Root.PageMode == "/UseAttachments"
         assert str(zugferd.Root.Lang) == "de-DE"
         assert not zugferd.is_encrypted and "/ID" in zugferd.trailer
+
+    def test_language_en(self, plain_pdf):
+        data = make_zugferd_pdf(plain_pdf, XML, xml_filename="factur-x.xml",
+                                conformance_level="EN 16931", title="t", author="a", lang="en")
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            assert str(pdf.Root.Lang) == "en"
+            assert str(pdf.trailer.Info.Subject) == "Electronic invoice (EN 16931)"
 
     def test_default_created_is_now_utc(self, plain_pdf):
         data = make_zugferd_pdf(plain_pdf, XML, xml_filename="factur-x.xml",

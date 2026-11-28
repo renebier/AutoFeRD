@@ -1,7 +1,7 @@
-"""Erzeugung des ZUGFeRD-/Factur-X-XML (UN/CEFACT Cross Industry Invoice D16B).
+"""Generation of the ZUGFeRD / Factur-X XML (UN/CEFACT Cross Industry Invoice D16B).
 
-Unterstützte Profile: EN 16931 und XRECHNUNG (XRechnung 3.0, CII-Syntax).
-Die Elementreihenfolge folgt dem XSD von Factur-X 1.09.2 / ZUGFeRD 2.5.2.
+Supported profiles: EN 16931 and XRECHNUNG (XRechnung 3.0, CII syntax).
+The element order follows the XSD of Factur-X 1.09.2 / ZUGFeRD 2.5.2.
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from decimal import Decimal
 from lxml import etree
 
 from .calc import Totals, compute, effective_rate, line_net
-from .codes import BUSINESS_PROCESS_PEPPOL, PROFILES
-from .model import Invoice, Party
+from .codes import BUSINESS_PROCESS_PEPPOL, PAYMENT_MEANS_DIRECT_DEBIT, PROFILES, TAX_TYPE_CODE
+from .model import AllowanceCharge, Invoice, Party
 
 NS = {
     "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
@@ -40,7 +40,7 @@ def _amount(value: Decimal) -> str:
 
 
 def _number(value: Decimal) -> str:
-    """Mengen/Preise/Sätze ohne unnötige Nachkommastellen (z. B. 19 statt 19.00)."""
+    """Quantities/prices/rates without needless decimals (e.g. 19 instead of 19.00)."""
     text = format(value.normalize(), "f")
     return text if text not in ("-0",) else "0"
 
@@ -55,16 +55,44 @@ def _has_text(*values: str) -> bool:
     return any(v and v.strip() for v in values)
 
 
+def _clean_iban(value: str) -> str:
+    return value.replace(" ", "").upper()
+
+
+def cash_discount_line(invoice: Invoice) -> str:
+    """Early payment discount in the structured XRechnung syntax (``#SKONTO#…#``).
+
+    The syntax is defined by the XRechnung specification (BT-20) and is also
+    understood by many German ZUGFeRD receivers. Empty if no discount is agreed.
+    """
+    if invoice.cash_discount_percent <= 0 or invoice.cash_discount_days <= 0:
+        return ""
+    percent = invoice.cash_discount_percent.quantize(Decimal("0.01"))
+    return f"#SKONTO#TAGE={invoice.cash_discount_days}#PROZENT={percent}#"
+
+
+def payment_terms_text(invoice: Invoice) -> str:
+    """Content of BT-20: free text followed by the structured discount line."""
+    parts = [invoice.payment_terms.strip()] if invoice.payment_terms.strip() else []
+    discount = cash_discount_line(invoice)
+    if discount:
+        # XRechnung (BR-DE-18) requires each structured line to end with a line feed
+        parts.append(discount)
+        return "\n".join(parts) + "\n"
+    return "\n".join(parts)
+
+
 def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
-    """Gibt das XML als UTF-8-Bytes (mit XML-Deklaration) zurück."""
+    """Return the XML as UTF-8 bytes (with XML declaration)."""
     totals = totals or compute(invoice)
     profile = PROFILES[invoice.profile]
     cur = invoice.currency
     has_category_o = any(i.vat_category == "O" for i in invoice.items)
+    direct_debit = invoice.payment_means in PAYMENT_MEANS_DIRECT_DEBIT
 
     root = etree.Element(_q("rsm", "CrossIndustryInvoice"), nsmap=NS)
 
-    # --- Kontext (BT-23, BT-24) ---------------------------------------------
+    # --- Context (BT-23, BT-24) ------------------------------------------------
     ctx = _sub(root, "rsm:ExchangedDocumentContext")
     if invoice.profile == "XRECHNUNG":
         bp = _sub(ctx, "ram:BusinessProcessSpecifiedDocumentContextParameter")
@@ -72,7 +100,7 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
     gl = _sub(ctx, "ram:GuidelineSpecifiedDocumentContextParameter")
     _sub(gl, "ram:ID", profile["guideline"])
 
-    # --- Dokumentkopf (BT-1, BT-3, BT-2, BT-22) ------------------------------
+    # --- Document header (BT-1, BT-3, BT-2, BT-22) -------------------------------
     doc = _sub(root, "rsm:ExchangedDocument")
     _sub(doc, "ram:ID", invoice.number.strip())
     _sub(doc, "ram:TypeCode", invoice.type_code)
@@ -83,7 +111,7 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
 
     tx = _sub(root, "rsm:SupplyChainTradeTransaction")
 
-    # --- Positionen (BG-25) ----------------------------------------------------
+    # --- Invoice lines (BG-25) ---------------------------------------------------
     for idx, item in enumerate(invoice.items, start=1):
         li = _sub(tx, "ram:IncludedSupplyChainTradeLineItem")
         ldoc = _sub(li, "ram:AssociatedDocumentLineDocument")
@@ -100,16 +128,11 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
         dlv = _sub(li, "ram:SpecifiedLineTradeDelivery")
         _sub(dlv, "ram:BilledQuantity", _number(item.quantity), unitCode=item.unit)
         stl = _sub(li, "ram:SpecifiedLineTradeSettlement")
-        tax = _sub(stl, "ram:ApplicableTradeTax")
-        _sub(tax, "ram:TypeCode", "VAT")
-        _sub(tax, "ram:CategoryCode", item.vat_category)
-        rate = effective_rate(item)
-        if rate is not None:
-            _sub(tax, "ram:RateApplicablePercent", _number(rate))
+        _trade_tax(stl, "ram:ApplicableTradeTax", item.vat_category, effective_rate(item))
         summ = _sub(stl, "ram:SpecifiedTradeSettlementLineMonetarySummation")
         _sub(summ, "ram:LineTotalAmount", _amount(line_net(item)))
 
-    # --- Vereinbarungen: Käuferreferenz, Parteien, Referenzen ----------------
+    # --- Agreement: buyer reference, parties, references -------------------------
     agr = _sub(tx, "ram:ApplicableHeaderTradeAgreement")
     if invoice.buyer_reference.strip():
         _sub(agr, "ram:BuyerReference", invoice.buyer_reference.strip())
@@ -127,22 +150,30 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
         ref = _sub(agr, "ram:ContractReferencedDocument")
         _sub(ref, "ram:IssuerAssignedID", invoice.contract_reference.strip())
 
-    # --- Lieferung (BT-72, BT-80) ---------------------------------------------
+    # --- Delivery (BG-13, BT-72) --------------------------------------------------
     dlv = _sub(tx, "ram:ApplicableHeaderTradeDelivery")
-    # Lieferanschrift (BG-13/BG-15) = Empfängeranschrift, wenn
-    #  * innergemeinschaftliche Lieferung (BR-IC-12: Lieferland erforderlich) oder
-    #  * kein Lieferdatum (z. B. Leistungszeitraum) – sonst bliebe das Pflichtelement leer
-    #    (Warnung PEPPOL-EN16931-R008 „Document MUST not contain empty elements“).
-    if any(i.vat_category == "K" for i in invoice.items) or not invoice.delivery_date:
+    ship_to = invoice.ship_to if not invoice.ship_to.is_empty else None
+    # Without an explicit deliver-to party, the buyer's address is used when
+    #  * the invoice contains an intra-community supply (BR-IC-12 requires the
+    #    deliver-to country), or
+    #  * there is no delivery date (e.g. a billing period) – otherwise the mandatory
+    #    element would stay empty (PEPPOL-EN16931-R008 "Document MUST not contain
+    #    empty elements").
+    if ship_to is None and (any(i.vat_category == "K" for i in invoice.items)
+                            or not invoice.delivery_date):
+        ship_to = invoice.buyer
+    if ship_to is not None:
         ship = _sub(dlv, "ram:ShipToTradeParty")
-        _sub(ship, "ram:Name", invoice.buyer.name.strip())
-        _address(ship, invoice.buyer)
+        _sub(ship, "ram:Name", ship_to.name.strip() or invoice.buyer.name.strip())
+        _address(ship, ship_to)
     if invoice.delivery_date:
         ev = _sub(dlv, "ram:ActualDeliverySupplyChainEvent")
         _date(ev, "ram:OccurrenceDateTime", invoice.delivery_date)
 
-    # --- Abrechnung ---------------------------------------------------------
+    # --- Settlement ----------------------------------------------------------------
     stl = _sub(tx, "ram:ApplicableHeaderTradeSettlement")
+    if direct_debit and invoice.creditor_id.strip():
+        _sub(stl, "ram:CreditorReferenceID", invoice.creditor_id.strip())   # BT-90
     if invoice.payment_reference.strip():
         _sub(stl, "ram:PaymentReference", invoice.payment_reference.strip())
     _sub(stl, "ram:InvoiceCurrencyCode", cur)
@@ -150,9 +181,12 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
     if invoice.payment_means:
         pm = _sub(stl, "ram:SpecifiedTradeSettlementPaymentMeans")
         _sub(pm, "ram:TypeCode", invoice.payment_means)
+        if direct_debit and invoice.debtor_iban.strip():
+            debtor = _sub(pm, "ram:PayerPartyDebtorFinancialAccount")         # BT-91
+            _sub(debtor, "ram:IBANID", _clean_iban(invoice.debtor_iban))
         if invoice.bank.iban.strip() and invoice.payment_means in ("58", "30"):
             acc = _sub(pm, "ram:PayeePartyCreditorFinancialAccount")
-            _sub(acc, "ram:IBANID", invoice.bank.iban.replace(" ", "").upper())
+            _sub(acc, "ram:IBANID", _clean_iban(invoice.bank.iban))
             if invoice.bank.account_name.strip():
                 _sub(acc, "ram:AccountName", invoice.bank.account_name.strip())
             if invoice.bank.bic.strip():
@@ -162,7 +196,7 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
     for b in totals.breakdown:
         tax = _sub(stl, "ram:ApplicableTradeTax")
         _sub(tax, "ram:CalculatedAmount", _amount(b.tax))
-        _sub(tax, "ram:TypeCode", "VAT")
+        _sub(tax, "ram:TypeCode", TAX_TYPE_CODE)
         if b.exemption_reason:
             _sub(tax, "ram:ExemptionReason", b.exemption_reason)
         _sub(tax, "ram:BasisAmount", _amount(b.basis))
@@ -177,15 +211,26 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
         _date(per, "ram:StartDateTime", invoice.period_start)
         _date(per, "ram:EndDateTime", invoice.period_end)
 
-    if invoice.payment_terms.strip() or invoice.due_date:
+    for ac in invoice.allowances_charges:   # BG-20 / BG-21
+        _allowance_charge(stl, ac)
+
+    terms_text = payment_terms_text(invoice)
+    mandate = invoice.mandate_reference.strip() if direct_debit else ""
+    if terms_text or invoice.due_date or mandate:
         terms = _sub(stl, "ram:SpecifiedTradePaymentTerms")
-        if invoice.payment_terms.strip():
-            _sub(terms, "ram:Description", invoice.payment_terms.strip())
+        if terms_text:
+            _sub(terms, "ram:Description", terms_text)
         if invoice.due_date:
             _date(terms, "ram:DueDateDateTime", invoice.due_date)
+        if mandate:
+            _sub(terms, "ram:DirectDebitMandateID", mandate)                  # BT-89
 
     summ = _sub(stl, "ram:SpecifiedTradeSettlementHeaderMonetarySummation")
     _sub(summ, "ram:LineTotalAmount", _amount(totals.line_total))
+    if any(ac.is_charge for ac in invoice.allowances_charges):
+        _sub(summ, "ram:ChargeTotalAmount", _amount(totals.charge_total))
+    if any(not ac.is_charge for ac in invoice.allowances_charges):
+        _sub(summ, "ram:AllowanceTotalAmount", _amount(totals.allowance_total))
     _sub(summ, "ram:TaxBasisTotalAmount", _amount(totals.tax_basis_total))
     _sub(summ, "ram:TaxTotalAmount", _amount(totals.tax_total), currencyID=cur)
     _sub(summ, "ram:GrandTotalAmount", _amount(totals.grand_total))
@@ -201,6 +246,24 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
                   qualified=True)
 
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=True)
+
+
+def _trade_tax(parent, tag: str, category: str, rate: Decimal | None) -> None:
+    tax = _sub(parent, tag)
+    _sub(tax, "ram:TypeCode", TAX_TYPE_CODE)
+    _sub(tax, "ram:CategoryCode", category)
+    if rate is not None:
+        _sub(tax, "ram:RateApplicablePercent", _number(rate))
+
+
+def _allowance_charge(parent, ac: AllowanceCharge) -> None:
+    el = _sub(parent, "ram:SpecifiedTradeAllowanceCharge")
+    indicator = _sub(el, "ram:ChargeIndicator")
+    _sub(indicator, "udt:Indicator", "true" if ac.is_charge else "false")
+    _sub(el, "ram:ActualAmount", _amount(ac.amount))
+    if ac.reason.strip():
+        _sub(el, "ram:Reason", ac.reason.strip())
+    _trade_tax(el, "ram:CategoryTradeTax", ac.vat_category, effective_rate(ac))
 
 
 def _party(parent, tag: str, party: Party, *, seller: bool, with_contact: bool,

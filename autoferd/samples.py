@@ -1,4 +1,8 @@
-"""Beispielrechnungen (fiktive Daten) für GUI-Demo und Tests."""
+"""Sample invoices (fictitious data) for the GUI demo, documentation and tests.
+
+The German samples deliberately contain German invoice texts (invoice language "de");
+:func:`sample_en` is an English invoice to an EU business customer.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +12,12 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 from functools import lru_cache
 
-from .model import Address, BankAccount, Invoice, LineItem, Logo, Party
+from .model import Address, AllowanceCharge, BankAccount, Invoice, LineItem, Logo, Party
 
 
 @lru_cache(maxsize=8)
 def demo_logo_png(initials: str, name: str, color: tuple[int, int, int]) -> bytes:
-    """Erzeugt ein fiktives Demo-Logo (Signet mit Initialen + Firmenname) als PNG."""
+    """Create a fictitious demo logo (badge with initials + company name) as PNG."""
     import reportlab
     from PIL import Image, ImageDraw, ImageFont
 
@@ -22,7 +26,7 @@ def demo_logo_png(initials: str, name: str, color: tuple[int, int, int]) -> byte
     text_font = ImageFont.truetype(os.path.join(font_dir, "VeraBd.ttf"), 96)
     text_w = int(text_font.getlength(name))
     width, height = 300 + 40 + text_w + 20, 300
-    img = Image.new("RGBA", (width, height), (255, 255, 255, 0))  # transparenter Hintergrund
+    img = Image.new("RGBA", (width, height), (255, 255, 255, 0))  # transparent background
     draw = ImageDraw.Draw(img)
     draw.rounded_rectangle((0, 0, 299, 299), radius=60, fill=(*color, 255))
     draw.text((150, 150), initials, font=bold, fill=(255, 255, 255, 255), anchor="mm")
@@ -58,7 +62,7 @@ def _bank_de() -> BankAccount:
 
 
 def sample_de(today: date | None = None) -> Invoice:
-    """Inländische B2B-Rechnung Deutschland, 19 % und 7 %."""
+    """Domestic B2B invoice in Germany, 19 % and 7 % VAT."""
     today = today or date(2026, 11, 27)
     return Invoice(
         profile="EN16931",
@@ -90,7 +94,7 @@ def sample_de(today: date | None = None) -> Invoice:
 
 
 def sample_at(today: date | None = None) -> Invoice:
-    """Inländische B2B-Rechnung Österreich, 20 % und 10 %, Betrag > 10.000 € (UID Empfänger)."""
+    """Domestic B2B invoice in Austria, 20 % and 10 % VAT, above EUR 10,000 (buyer UID)."""
     today = today or date(2026, 11, 27)
     return Invoice(
         profile="EN16931",
@@ -127,7 +131,7 @@ def sample_at(today: date | None = None) -> Invoice:
 
 
 def sample_reverse_charge(today: date | None = None) -> Invoice:
-    """Deutsche Leistung an österreichischen Unternehmer (Reverse Charge, AE)."""
+    """German service to an Austrian business (reverse charge, category AE)."""
     today = today or date(2026, 11, 27)
     inv = sample_de(today)
     inv.number = "RE-2026-0002"
@@ -148,13 +152,13 @@ def sample_reverse_charge(today: date | None = None) -> Invoice:
 
 
 def sample_small_business(today: date | None = None) -> Invoice:
-    """Kleinunternehmer nach § 19 UStG (Kategorie E)."""
+    """Small business under section 19 UStG (category E)."""
     today = today or date(2026, 11, 27)
     inv = sample_de(today)
     inv.number = "2026-017"
     inv.seller = Party(
         name="Grafikdesign Lena Beispiel",
-        party_id="70012",  # Lieferantennummer beim Kunden (BT-29), erfüllt BR-CO-26
+        party_id="70012",  # supplier number at the customer (BT-29), satisfies BR-CO-26
         contact_name="Lena Beispiel",
         address=Address("Gartenweg 7", "", "50667", "Köln", "DE"),
         tax_number="215/5678/1234",
@@ -163,7 +167,7 @@ def sample_small_business(today: date | None = None) -> Invoice:
     )
     inv.bank = BankAccount(iban="DE89370400440532013000", bic="COBADEFFXXX",
                            account_name="Lena Beispiel")
-    inv.logo = Logo()  # Kleinunternehmerin ohne Logo
+    inv.logo = Logo()  # small business without a logo
     inv.items = [
         LineItem("Logo-Entwurf", "inkl. 2 Korrekturschleifen", D("1"), "LS", D("650.00"),
                  "E", D("0")),
@@ -172,7 +176,7 @@ def sample_small_business(today: date | None = None) -> Invoice:
 
 
 def sample_xrechnung(today: date | None = None) -> Invoice:
-    """Rechnung an eine deutsche Behörde im Profil XRECHNUNG (Leitweg-ID)."""
+    """Invoice to a German public authority in the XRECHNUNG profile (Leitweg-ID)."""
     today = today or date(2026, 11, 27)
     inv = sample_de(today)
     inv.profile = "XRECHNUNG"
@@ -187,10 +191,61 @@ def sample_xrechnung(today: date | None = None) -> Invoice:
     return inv
 
 
+def sample_en(today: date | None = None) -> Invoice:
+    """English invoice from Germany to a Dutch business (reverse charge, category AE)."""
+    today = today or date(2026, 11, 27)
+    inv = sample_de(today)
+    inv.language = "en"
+    inv.number = "INV-2026-0100"
+    inv.payment_terms = "Payable within 30 days without deduction."
+    inv.due_date = today + timedelta(days=30)
+    inv.note = "Thank you for your business."
+    inv.order_reference = "NL-PO-2210"
+    inv.buyer = Party(
+        name="Polder Logistics B.V.",
+        contact_name="Sanne de Vries",
+        address=Address("Keizersgracht 100", "", "1015 AA", "Amsterdam", "NL"),
+        vat_id="NL123456789B01",
+        email="accounts@polder-logistics.example",
+    )
+    inv.items = [
+        LineItem("AutoFERD Pro software licence", "Annual licence, 10 seats", D("10"), "C62",
+                 D("189.00"), "AE", D("0"), "LIC-PRO"),
+        LineItem("Remote onboarding workshop", "", D("4"), "HUR", D("110.00"), "AE", D("0")),
+    ]
+    return inv
+
+
+def sample_direct_debit(today: date | None = None) -> Invoice:
+    """German invoice with SEPA direct debit, early payment discount, allowance, charge and a
+    separate delivery address."""
+    today = today or date(2026, 11, 27)
+    inv = sample_de(today)
+    inv.number = "RE-2026-0004"
+    inv.payment_means = "59"
+    inv.mandate_reference = "MANDAT-2026-117"
+    inv.creditor_id = "DE98ZZZ09999999999"
+    inv.debtor_iban = "DE75512108001245126199"
+    inv.payment_terms = "Der Betrag wird per SEPA-Lastschrift eingezogen."
+    inv.cash_discount_percent = D("2")
+    inv.cash_discount_days = 10
+    inv.ship_to = Party(
+        name="Beispiel Handel AG – Lager Nord",
+        address=Address("Hafenstraße 40", "", "20457", "Hamburg", "DE"),
+    )
+    inv.allowances_charges = [
+        AllowanceCharge(False, D("50.00"), "Treuerabatt", "S", D("19")),
+        AllowanceCharge(True, D("12.50"), "Versandkosten", "S", D("19")),
+    ]
+    return inv
+
+
 SAMPLES = {
-    "Deutschland – Standard (19 %/7 %)": sample_de,
-    "Österreich – Standard (20 %/10 %)": sample_at,
-    "Reverse Charge DE → AT": sample_reverse_charge,
-    "Kleinunternehmer (§ 19 UStG)": sample_small_business,
-    "XRechnung an Behörde": sample_xrechnung,
+    "Germany – standard (19 %/7 %)": sample_de,
+    "Austria – standard (20 %/10 %)": sample_at,
+    "Reverse charge DE → AT": sample_reverse_charge,
+    "Small business (section 19 UStG)": sample_small_business,
+    "XRechnung to a public authority": sample_xrechnung,
+    "English invoice – reverse charge DE → NL": sample_en,
+    "Direct debit, discount, allowance and charge": sample_direct_debit,
 }

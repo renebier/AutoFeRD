@@ -1,12 +1,19 @@
-"""Summenberechnung nach EN 16931."""
+"""Totals calculation according to EN 16931."""
 
 from decimal import Decimal as D
 
 import pytest
 
-from autoferd.calc import compute, effective_rate, exemption_reason_for, line_net, q2
-from autoferd.model import Invoice, LineItem
-from autoferd.samples import sample_at, sample_small_business
+from autoferd.calc import (
+    cash_discount_amount,
+    compute,
+    effective_rate,
+    exemption_reason_for,
+    line_net,
+    q2,
+)
+from autoferd.model import Address, AllowanceCharge, Invoice, LineItem, Party
+from autoferd.samples import sample_at, sample_direct_debit, sample_small_business
 
 
 def _inv(*items, **kw) -> Invoice:
@@ -26,7 +33,7 @@ class TestRounding:
         assert line_net(LineItem(quantity=D("3.5"), unit_price=D("95"))) == D("332.50")
 
     def test_document_sum_of_rounded_lines(self):
-        # 3 × 0,335 = 1,005 → 1,01 je Position; Summe 2,02 (nicht 2,01)
+        # 3 × 0.335 = 1.005 → 1.01 per line; total 2.02 (not 2.01)
         item = LineItem(quantity=D("3"), unit_price=D("0.335"), vat_rate=D("19"))
         t = compute(_inv(item, item))
         assert t.line_total == D("2.02")
@@ -34,7 +41,7 @@ class TestRounding:
     def test_tax_rounded_per_group(self):
         items = [LineItem(quantity=D("1"), unit_price=D("0.05"), vat_rate=D("19"))] * 3
         t = compute(_inv(*items))
-        # Basis 0,15 × 19 % = 0,0285 → 0,03 (nicht 3 × 0,01)
+        # basis 0.15 × 19 % = 0.0285 → 0.03 (not 3 × 0.01)
         assert t.breakdown[0].tax == D("0.03")
 
 
@@ -103,7 +110,7 @@ class TestExemptionReasons:
     def test_default_reason_small_business(self):
         t = compute(sample_small_business())
         assert "§ 19 UStG" in t.breakdown[0].exemption_reason
-        assert t.breakdown[0].exemption_code is None  # E hat keinen festen VATEX-Code
+        assert t.breakdown[0].exemption_code is None  # E has no fixed VATEX code
 
     def test_custom_reason_overrides_default(self):
         inv = _inv(LineItem(quantity=D("1"), unit_price=D("1"), vat_category="E"),
@@ -113,8 +120,73 @@ class TestExemptionReasons:
 
     def test_standard_rate_has_no_reason(self):
         t = compute(_inv(LineItem(quantity=D("1"), unit_price=D("1")),
-                         exemption_reasons={"S": "ignoriert"}))
+                         exemption_reasons={"S": "ignored"}))
         assert t.breakdown[0].exemption_reason == ""
 
     def test_unknown_category_reason_empty(self):
         assert exemption_reason_for(Invoice(), "XX") == ""
+
+    def test_default_reason_in_invoice_language(self):
+        inv = sample_small_business()
+        inv.language = "en"
+        assert compute(inv).breakdown[0].exemption_reason == (
+            "No VAT is charged: small business pursuant to section 19 UStG")
+
+    def test_default_reason_depends_on_seller_country(self):
+        inv = _inv(LineItem(quantity=D("1"), unit_price=D("1"), vat_category="E"),
+                   seller=Party(address=Address(country="AT")))
+        assert "§ 6 Abs. 1 Z 27" in exemption_reason_for(inv, "E")
+        inv.language = "en"
+        assert "section 6(1)(27) UStG 1994" in exemption_reason_for(inv, "E")
+
+
+class TestAllowancesCharges:
+    """Document-level allowances (BG-20) and charges (BG-21), rules BR-CO-11 … BR-CO-15."""
+
+    def _base(self, *acs: AllowanceCharge) -> Invoice:
+        return _inv(LineItem(quantity=D("1"), unit_price=D("100"), vat_rate=D("19")),
+                    LineItem(quantity=D("1"), unit_price=D("50"), vat_rate=D("7")),
+                    allowances_charges=list(acs))
+
+    def test_totals(self):
+        t = compute(self._base(AllowanceCharge(False, D("10"), "Rabatt", "S", D("19")),
+                               AllowanceCharge(True, D("5"), "Versand", "S", D("19"))))
+        assert t.line_total == D("150.00")
+        assert t.allowance_total == D("10.00") and t.charge_total == D("5.00")
+        assert t.tax_basis_total == D("145.00")             # BT-109 = BT-106 − BT-107 + BT-108
+        s19, s7 = t.breakdown
+        assert s19.basis == D("95.00") and s19.tax == D("18.05")
+        assert s7.basis == D("50.00") and s7.tax == D("3.50")
+        assert t.tax_total == D("21.55") and t.grand_total == D("166.55")
+
+    def test_allowance_in_other_rate_group(self):
+        t = compute(self._base(AllowanceCharge(False, D("20"), "Rabatt", "S", D("7"))))
+        assert [(b.rate, b.basis) for b in t.breakdown] == [(D("19"), D("100.00")),
+                                                            (D("7"), D("30.00"))]
+
+    def test_amounts_rounded(self):
+        t = compute(self._base(AllowanceCharge(False, D("0.005"), "x")))
+        assert t.allowance_total == D("0.01")
+
+    def test_charge_in_new_category_creates_group(self):
+        t = compute(self._base(AllowanceCharge(True, D("10"), "Pfand", "Z", D("19"))))
+        z = next(b for b in t.breakdown if b.category == "Z")
+        assert z.rate == D("0") and z.basis == D("10.00") and z.tax == D("0.00")
+
+    def test_sample(self):
+        t = compute(sample_direct_debit())
+        assert t.allowance_total == D("50.00") and t.charge_total == D("12.50")
+        assert t.tax_basis_total == t.line_total - D("37.50")
+
+
+class TestCashDiscount:
+    def test_amount(self):
+        inv = _inv(LineItem(quantity=D("1"), unit_price=D("100"), vat_rate=D("19")),
+                   cash_discount_percent=D("2"), cash_discount_days=10)
+        assert cash_discount_amount(inv, compute(inv)) == D("2.38")
+
+    @pytest.mark.parametrize("percent,days", [("0", 10), ("2", 0)])
+    def test_none_without_percent_and_days(self, percent, days):
+        inv = _inv(LineItem(quantity=D("1"), unit_price=D("100")),
+                   cash_discount_percent=D(percent), cash_discount_days=days)
+        assert cash_discount_amount(inv, compute(inv)) == D("0.00")

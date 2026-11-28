@@ -1,4 +1,8 @@
-"""Sichtteil der Rechnung (ReportLab) und Formatierungsfunktionen."""
+"""Visual invoice (ReportLab) and formatting functions.
+
+The samples are German invoices (``language == "de"``), so most texts are checked in
+German; ``TestEnglishInvoice`` covers the English invoice language.
+"""
 
 import io
 import re
@@ -9,9 +13,22 @@ import pikepdf
 import pytest
 from pypdf import PdfReader
 
-from autoferd.model import LineItem
-from autoferd.pdf_render import fmt_date, fmt_iban, fmt_money, fmt_number, render_pdf
-from autoferd.samples import sample_reverse_charge, sample_xrechnung
+from autoferd.model import Address, AllowanceCharge, LineItem, Party
+from autoferd.pdf_render import (
+    fmt_date,
+    fmt_iban,
+    fmt_money,
+    fmt_number,
+    fmt_price,
+    fmt_rate,
+    render_pdf,
+)
+from autoferd.samples import (
+    sample_direct_debit,
+    sample_en,
+    sample_reverse_charge,
+    sample_xrechnung,
+)
 
 
 def pdf_text(data: bytes) -> str:
@@ -19,6 +36,20 @@ def pdf_text(data: bytes) -> str:
 
 
 class TestFormatting:
+    @pytest.mark.parametrize("value,expected", [
+        ("0", "€0.00"), ("1234.5", "€1,234.50"), ("-50", "-€50.00"), ("0.005", "€0.01"),
+    ])
+    def test_money_english(self, value, expected):
+        assert fmt_money(D(value), lang="en") == expected
+
+    def test_english_formats(self):
+        assert fmt_money(D("10"), "CHF", "en") == "10.00 CHF"
+        assert fmt_number(D("1234.25"), "en") == "1,234.25"
+        assert fmt_price(D("0.335"), lang="en") == "€0.335"
+        assert fmt_rate(D("7"), "en") == "7%" and fmt_rate(D("7")) == "7 %"
+        assert fmt_rate(None) == "0 %"
+        assert fmt_date(date(2026, 3, 5), "en") == "2026-03-05"
+
     @pytest.mark.parametrize("value,expected", [
         ("0", "0,00 €"), ("1", "1,00 €"), ("1234.5", "1.234,50 €"),
         ("1234567.891", "1.234.567,89 €"), ("-50", "-50,00 €"), ("0.005", "0,01 €"),
@@ -59,8 +90,8 @@ class TestRender:
     def test_exemption_hint_printed(self):
         text = pdf_text(render_pdf(sample_reverse_charge()))
         assert "Hinweis: Steuerschuldnerschaft des Leistungsempfängers" in text
-        assert "01.11.2026 – 27.11.2026" in text  # Leistungszeitraum
-        assert "ÖSTERREICH" in text  # Auslandsanschrift mit Land
+        assert "01.11.2026 – 27.11.2026" in text  # service period
+        assert "ÖSTERREICH" in text  # foreign address with country
 
     def test_xrechnung_shows_leitweg_id(self):
         text = pdf_text(render_pdf(sample_xrechnung()))
@@ -87,7 +118,7 @@ class TestRender:
         reader = PdfReader(io.BytesIO(data))
         assert len(reader.pages) >= 2
         assert "Seite 2" in reader.pages[1].extract_text()
-        assert "Rechnung RE-2026-0001" in reader.pages[1].extract_text()  # Kopfzeile Folgeseite
+        assert "Rechnung RE-2026-0001" in reader.pages[1].extract_text()  # header of page 2
 
     def test_only_embedded_fonts(self, invoice):
         with pikepdf.open(io.BytesIO(render_pdf(invoice))) as pdf:
@@ -109,14 +140,12 @@ class TestPriceFormatting:
         ("1.23456", "1,2346 €"), ("1250.5", "1.250,50 €"), ("0.12345", "0,1235 €"),
     ])
     def test_price(self, value, expected):
-        from autoferd.pdf_render import fmt_price
-
         assert fmt_price(D(value)) == expected
 
     def test_price_shown_with_full_precision(self, invoice):
         invoice.items = [LineItem("Schraube", quantity=D("3"), unit_price=D("0.335"))]
         text = pdf_text(render_pdf(invoice))
-        assert "0,335 €" in text and "1,01 €" in text  # 3 × 0,335 = 1,005 → 1,01
+        assert "0,335 €" in text and "1,01 €" in text  # 3 × 0.335 = 1.005 → 1.01
 
 
 class TestLogo:
@@ -133,7 +162,7 @@ class TestLogo:
             return out
 
     def test_sample_logo_drawn_once_on_first_page(self, invoice):
-        invoice.items = invoice.items * 30  # mehrseitig: Logo nur im Briefkopf der 1. Seite
+        invoice.items = invoice.items * 30  # several pages: logo only in the letterhead of page 1
         imgs_ = self.images(render_pdf(invoice))
         assert len(imgs_) == 1
 
@@ -153,7 +182,7 @@ class TestLogo:
         assert self.images(render_pdf(invoice)) == []
 
     def test_invalid_logo_is_skipped(self, invoice):
-        invoice.logo.data = "kaputt!!"
+        invoice.logo.data = "broken!!"
         data = render_pdf(invoice)
         assert self.images(data) == [] and "Muster Software GmbH" in pdf_text(data)
 
@@ -171,10 +200,10 @@ class TestLogo:
 
 
 class TestTaxDisplay:
-    """Steuerausweis im Sichtteil folgt exakt den USt-Kategorien des XML.
+    """The VAT statement of the visual invoice follows the VAT categories of the XML.
 
-    Nur S (Normal-/ermäßigter Satz) und Z (Nullsatz) weisen Umsatzsteuer aus; alle anderen
-    Kategorien erhalten ausschließlich ihren Pflichthinweis.
+    Only S (standard/reduced rate) and Z (zero rated) state VAT; all other categories only
+    get their mandatory note.
     """
 
     VAT_LINE = re.compile(r"USt \d+(,\d+)? % auf")
@@ -230,7 +259,7 @@ class TestTaxDisplay:
         assert "USt 19 % auf 100,00 € 19,00 €" in text
         assert "Hinweis (RC): Steuerschuldnerschaft des Leistungsempfängers" in text
         assert "Gesamtbetrag 169,00 €" in text
-        # Aufstellung: USt nur in der S-Zeile, RC-Zeile ohne Steuer
+        # summary: VAT only in the S row, the RC row without tax
         assert "USt S – steuerpflichtig 19 % 100,00 € 19,00 € 119,00 €" in text
         assert "– AE – Reverse Charge – 50,00 € – 50,00 €" in text
         assert "Summe 150,00 € 19,00 € 169,00 €" in text
@@ -263,3 +292,70 @@ class TestTaxDisplay:
         assert not self.VAT_LINE.search(rc) and "Steuerart" not in rc
         ku = pdf_text(render_pdf(sample_small_business()))
         assert not self.VAT_LINE.search(ku) and "Gesamtbetrag 650,00 €" in ku
+
+
+class TestEnglishInvoice:
+    def test_texts(self):
+        text = pdf_text(render_pdf(sample_en()))
+        for expected in ["Invoice no. INV-2026-0100", "Invoice date", "2026-11-27",
+                         "Polder Logistics B.V.", "NETHERLANDS", "Attn. Sanne de Vries",
+                         "Total amount €2,330.00",
+                         "Note: Reverse charge: the recipient of the service is liable for VAT",
+                         "Please transfer €2,330.00 by 2026-12-27 to the following account",
+                         "Payment terms: Payable within 30 days without deduction.",
+                         "E-invoice according to ZUGFeRD 2.5", "Page 1", "piece", "hour"]:
+            assert expected in text, expected
+        for german in ("Rechnung", "Gesamtbetrag", "Seite", "Hinweis"):
+            assert german not in text, german
+
+    def test_vat_summary_in_english(self, invoice):
+        invoice.language = "en"
+        text = pdf_text(render_pdf(invoice))
+        assert "Tax type: Value added tax (VAT)" in text
+        assert "VAT 19% on €1,327.50 €252.23" in text
+        assert "VAT S – standard rated 19% €1,327.50 €252.23 €1,579.73" in text
+
+    def test_sample_names_stay_untranslated(self, invoice):
+        """Free texts (names, line descriptions) are never translated."""
+        invoice.language = "en"
+        assert "Softwarelizenz AutoFERD Pro" in pdf_text(render_pdf(invoice))
+
+
+class TestNewFeatures:
+    def test_allowances_and_charges(self):
+        text = pdf_text(render_pdf(sample_direct_debit()))
+        assert "Summe Positionen 1.407,30 €" in text
+        assert "Nachlass: Treuerabatt -50,00 €" in text
+        assert "Zuschlag: Versandkosten 12,50 €" in text
+        assert "Summe netto 1.369,80 €" in text
+
+    def test_allowance_without_vat_categories(self, invoice):
+        invoice.items = [LineItem("x", quantity=D("1"), unit_price=D("100"), vat_category="E")]
+        invoice.allowances_charges = [AllowanceCharge(False, D("10"), "Rabatt", "E")]
+        text = pdf_text(render_pdf(invoice))
+        assert "Nachlass: Rabatt -10,00 €" in text and "Gesamtbetrag 90,00 €" in text
+
+    def test_direct_debit_text(self):
+        text = " ".join(pdf_text(render_pdf(sample_direct_debit())).split())
+        assert "per SEPA-Lastschrift von Ihrem Konto DE75 5121 0800 1245 1261 99" in text
+        assert "Mandatsreferenz: MANDAT-2026-117, Gläubiger-ID: DE98ZZZ09999999999." in text
+        assert "Bitte überweisen" not in text
+
+    def test_cash_discount_text(self):
+        text = " ".join(pdf_text(render_pdf(sample_direct_debit())).split())
+        assert "Bei Zahlung innerhalb von 10 Tagen ab Rechnungsdatum können 2 % Skonto" in text
+
+    def test_delivery_address(self):
+        text = " ".join(pdf_text(render_pdf(sample_direct_debit())).split())
+        assert ("Lieferanschrift: Beispiel Handel AG – Lager Nord, Hafenstraße 40, 20457 Hamburg"
+                in text)
+
+    def test_foreign_delivery_address_shows_country(self, invoice):
+        invoice.ship_to = Party(name="Depot", address=Address("Rue 1", "", "75001", "Paris", "FR"))
+        text = " ".join(pdf_text(render_pdf(invoice)).split())
+        assert "Lieferanschrift: Depot, Rue 1, 75001 Paris, Frankreich" in text
+
+    def test_contract_reference_in_info_block(self, invoice):
+        invoice.contract_reference = "V-77"
+        text = pdf_text(render_pdf(invoice))
+        assert "Vertrag" in text and "V-77" in text

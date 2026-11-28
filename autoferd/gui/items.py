@@ -1,4 +1,4 @@
-"""Positionstabelle mit Live-Berechnung."""
+"""Invoice line table and document-level allowances/charges with live totals."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -22,24 +23,202 @@ from PySide6.QtWidgets import (
 )
 
 from ..calc import Totals, line_net
-from ..codes import UNITS, VAT_CATEGORIES, VAT_SHOWN
-from ..model import LineItem, to_decimal
+from ..codes import UNITS, VAT_CATEGORIES, VAT_SHOWN, default_exemption_reason
+from ..i18n import get_language, tr
+from ..model import AllowanceCharge, LineItem, to_decimal
 from ..pdf_render import fmt_money, fmt_number, fmt_rate
 from .widgets import make_combo, set_combo
 
-COLS = ["Bezeichnung *", "Beschreibung", "Art.-Nr.", "Menge", "Einheit", "Preis netto",
-        "USt-Kategorie", "USt %", "Betrag netto"]
-C_NAME, C_DESC, C_ID, C_QTY, C_UNIT, C_PRICE, C_CAT, C_RATE, C_NET = range(len(COLS))
+COL_LABELS = ["Name *", "Description", "Item no.", "Qty", "Unit", "Net price", "VAT category",
+              "VAT %", "Net amount"]
+C_NAME, C_DESC, C_ID, C_QTY, C_UNIT, C_PRICE, C_CAT, C_RATE, C_NET = range(len(COL_LABELS))
 NUMERIC = (C_QTY, C_PRICE, C_RATE)
 INVALID = QBrush(QColor(255, 205, 205))
+NO_RATE = "–"   # shown instead of a rate for category O
+
+AC_LABELS = ["Type", "Reason *", "Net amount", "VAT category", "VAT %"]
+A_TYPE, A_REASON, A_AMOUNT, A_CAT, A_RATE = range(len(AC_LABELS))
+
+
+def _lang() -> str:
+    return get_language()
+
+
+def _parse(text: str) -> Decimal:
+    return to_decimal(text, lang=_lang())
+
+
+def _number_text(value: Decimal) -> str:
+    return fmt_number(value, _lang())
 
 
 def _price_text(value: Decimal) -> str:
-    text = fmt_number(value)
-    if "," not in text:
-        return text + ",00"
-    whole, frac = text.split(",")
-    return f"{whole},{frac:0<2}"
+    """Price with at least two decimals in the UI language, e.g. ``12,50`` / ``12.50``."""
+    sep = "," if _lang() == "de" else "."
+    text = _number_text(value)
+    if sep not in text:
+        return text + sep + "00"
+    whole, frac = text.split(sep)
+    return f"{whole}{sep}{frac:0<2}"
+
+
+def _category_combo(code: str) -> QComboBox:
+    combo = make_combo({k: v["label"].split(" – ", 1)[1].split(" (")[0]
+                        for k, v in VAT_CATEGORIES.items()})
+    combo.setToolTip("\n".join(tr(v["label"]) for v in VAT_CATEGORIES.values()))
+    set_combo(combo, code)
+    return combo
+
+
+def _right(text: str) -> QTableWidgetItem:
+    it = QTableWidgetItem(text)
+    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    return it
+
+
+def _apply_rate_rule(item: QTableWidgetItem, code: str, default_rate: str) -> None:
+    """Lock or unlock the rate cell according to the VAT category."""
+    fixed = VAT_CATEGORIES[code]["rate_fixed"]
+    if code == "O":
+        item.setText(NO_RATE)
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+    elif fixed is not None:
+        item.setText(_number_text(fixed))
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+    else:
+        if item.text() in (NO_RATE, "0", ""):
+            item.setText(default_rate)
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                      | Qt.ItemFlag.ItemIsEditable)
+
+
+def _mark(item: QTableWidgetItem) -> bool:
+    """Highlight a numeric cell that cannot be parsed; returns ``True`` if valid."""
+    if item.text() == NO_RATE:
+        return True
+    try:
+        _parse(item.text())
+    except ValueError:
+        item.setBackground(INVALID)
+        item.setToolTip(tr("Not a valid number"))
+        return False
+    item.setBackground(QBrush())
+    item.setToolTip("")
+    return True
+
+
+class AllowanceChargeTable(QGroupBox):
+    """Document-level allowances (discounts) and charges (e.g. shipping), BG-20 / BG-21."""
+
+    changed = Signal()
+
+    def __init__(self, default_rate: str = "19", parent=None):
+        super().__init__(tr("Allowances and charges on document level"), parent)
+        self.default_rate = default_rate
+        self._updating = False
+        lay = QVBoxLayout(self)
+        self.table = QTableWidget(0, len(AC_LABELS))
+        self.table.setHorizontalHeaderLabels([tr(c) for c in AC_LABELS])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.setMinimumHeight(110)
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(A_REASON, QHeaderView.ResizeMode.Stretch)
+        for c, w in ((A_TYPE, 130), (A_AMOUNT, 110), (A_CAT, 250), (A_RATE, 60)):
+            self.table.setColumnWidth(c, w)
+        self.table.itemChanged.connect(self._on_item_changed)
+        lay.addWidget(self.table)
+        buttons = QHBoxLayout()
+        add_allowance = QPushButton(tr("＋ Allowance"))
+        add_allowance.setToolTip(tr("e.g. discount or loyalty bonus"))
+        add_allowance.clicked.connect(lambda: self.add_row(AllowanceCharge(
+            is_charge=False, vat_rate=Decimal(self.default_rate))))
+        add_charge = QPushButton(tr("＋ Charge"))
+        add_charge.setToolTip(tr("e.g. shipping, packaging or a minimum order surcharge"))
+        add_charge.clicked.connect(lambda: self.add_row(AllowanceCharge(
+            is_charge=True, vat_rate=Decimal(self.default_rate))))
+        remove = QPushButton(tr("Remove"))
+        remove.clicked.connect(self.remove_row)
+        for b in (add_allowance, add_charge, remove):
+            buttons.addWidget(b)
+        buttons.addStretch(1)
+        lay.addLayout(buttons)
+
+    def add_row(self, ac: AllowanceCharge) -> None:
+        self._updating = True
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        kind = QComboBox()
+        kind.addItem(tr("Allowance"), False)
+        kind.addItem(tr("Charge"), True)
+        set_combo(kind, ac.is_charge)
+        kind.currentIndexChanged.connect(self.changed)
+        self.table.setCellWidget(row, A_TYPE, kind)
+        self.table.setItem(row, A_REASON, QTableWidgetItem(ac.reason))
+        self.table.setItem(row, A_AMOUNT, _right(_price_text(ac.amount)))
+        self.table.setItem(row, A_RATE, _right(_number_text(ac.vat_rate)))
+        cat = _category_combo(ac.vat_category)
+        cat.currentIndexChanged.connect(lambda _=None, c=cat: self._on_category(c))
+        self.table.setCellWidget(row, A_CAT, cat)
+        _apply_rate_rule(self.table.item(row, A_RATE), ac.vat_category, self.default_rate)
+        self._updating = False
+        self.changed.emit()
+
+    def remove_row(self) -> None:
+        row = self.table.currentRow()
+        if row >= 0:
+            self.table.removeRow(row)
+            self.changed.emit()
+
+    def set_values(self, values: list[AllowanceCharge]) -> None:
+        self.table.setRowCount(0)
+        for ac in values:
+            self.add_row(ac)
+
+    def values(self, strict: bool = True) -> list[AllowanceCharge]:
+        out = []
+        for row in range(self.table.rowCount()):
+            numbers = {}
+            for col, key in ((A_AMOUNT, "amount"), (A_RATE, "vat_rate")):
+                text = self.table.item(row, col).text().strip()
+                if col == A_RATE and text == NO_RATE:
+                    numbers[key] = Decimal("0")
+                    continue
+                try:
+                    numbers[key] = _parse(text)
+                except ValueError as exc:
+                    if strict:
+                        raise ValueError(tr("Allowance/charge {n}: “{text}” is not a "
+                                            "valid number ({column}).", n=row + 1, text=text,
+                                            column=tr(AC_LABELS[col]))) from exc
+                    numbers[key] = Decimal("0")
+            out.append(AllowanceCharge(
+                is_charge=bool(self.table.cellWidget(row, A_TYPE).currentData()),
+                reason=self.table.item(row, A_REASON).text().strip(),
+                vat_category=self.table.cellWidget(row, A_CAT).currentData(), **numbers))
+        return out
+
+    def categories(self) -> set[str]:
+        return {self.table.cellWidget(r, A_CAT).currentData()
+                for r in range(self.table.rowCount()) if self.table.cellWidget(r, A_CAT)}
+
+    def _on_category(self, combo) -> None:
+        for row in range(self.table.rowCount()):
+            if self.table.cellWidget(row, A_CAT) is combo:
+                self._updating = True
+                _apply_rate_rule(self.table.item(row, A_RATE), combo.currentData(),
+                                 self.default_rate)
+                self._updating = False
+        self.changed.emit()
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._updating:
+            return
+        if item.column() in (A_AMOUNT, A_RATE):
+            self._updating = True
+            _mark(item)
+            self._updating = False
+        self.changed.emit()
 
 
 class ItemsWidget(QWidget):
@@ -51,8 +230,8 @@ class ItemsWidget(QWidget):
         self._updating = False
         lay = QVBoxLayout(self)
 
-        self.table = QTableWidget(0, len(COLS))
-        self.table.setHorizontalHeaderLabels(COLS)
+        self.table = QTableWidget(0, len(COL_LABELS))
+        self.table.setHorizontalHeaderLabels([tr(c) for c in COL_LABELS])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(34)
@@ -66,8 +245,8 @@ class ItemsWidget(QWidget):
         lay.addWidget(self.table, 1)
 
         buttons = QHBoxLayout()
-        for text, slot in (("＋ Position", self.add_row), ("Duplizieren", self.duplicate_row),
-                           ("Entfernen", self.remove_row), ("▲", lambda: self.move_row(-1)),
+        for text, slot in ((tr("＋ Line"), self.add_row), (tr("Duplicate"), self.duplicate_row),
+                           (tr("Remove"), self.remove_row), ("▲", lambda: self.move_row(-1)),
                            ("▼", lambda: self.move_row(1))):
             btn = QPushButton(text)
             btn.clicked.connect(slot)
@@ -75,21 +254,25 @@ class ItemsWidget(QWidget):
         buttons.addStretch(1)
         lay.addLayout(buttons)
 
+        self.allowances = AllowanceChargeTable(default_rate)
+        self.allowances.changed.connect(self._on_allowances_changed)
+        lay.addWidget(self.allowances)
+
         bottom = QHBoxLayout()
-        self.reasons_box = QGroupBox("Befreiungsgründe (erscheinen auf der Rechnung)")
+        self.reasons_box = QGroupBox(tr("Exemption reasons (shown on the invoice)"))
         self.reasons_form = QFormLayout(self.reasons_box)
         self.reason_edits: dict[str, QLineEdit] = {}
         for code, meta in VAT_CATEGORIES.items():
             if not meta["needs_reason"]:
                 continue
             edit = QLineEdit()
-            edit.setPlaceholderText(meta["default_reason"])
             edit.textChanged.connect(self.changed)
             self.reason_edits[code] = edit
             self.reasons_form.addRow(f"{code}:", edit)
+        self.set_seller_country("DE")
         bottom.addWidget(self.reasons_box, 3)
 
-        self.totals_box = QGroupBox("Summen")
+        self.totals_box = QGroupBox(tr("Totals"))
         self.totals_label = QLabel()
         self.totals_label.setTextFormat(Qt.TextFormat.RichText)
         self.totals_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
@@ -99,19 +282,25 @@ class ItemsWidget(QWidget):
         lay.addLayout(bottom)
         self._update_reason_visibility()
 
-    # ---------------------------------------------------------------- Zeilen
+    def set_seller_country(self, country: str, invoice_language: str | None = None) -> None:
+        """Show the default exemption reasons that apply to the seller's country."""
+        for code, edit in self.reason_edits.items():
+            edit.setPlaceholderText(tr(default_exemption_reason(code, country),
+                                       invoice_language))
+
+    # ---------------------------------------------------------------- rows
     def add_row(self, item: LineItem | None = None) -> None:
         if item is None or isinstance(item, bool):
             item = LineItem(vat_rate=Decimal(self.default_rate))
         self._updating = True
         row = self.table.rowCount()
         self.table.insertRow(row)
-        self._set_text(row, C_NAME, item.name)
-        self._set_text(row, C_DESC, item.description)
-        self._set_text(row, C_ID, item.item_id)
-        self._set_text(row, C_QTY, fmt_number(item.quantity), right=True)
-        self._set_text(row, C_PRICE, _price_text(item.unit_price), right=True)
-        self._set_text(row, C_RATE, fmt_number(item.vat_rate), right=True)
+        self.table.setItem(row, C_NAME, QTableWidgetItem(item.name))
+        self.table.setItem(row, C_DESC, QTableWidgetItem(item.description))
+        self.table.setItem(row, C_ID, QTableWidgetItem(item.item_id))
+        self.table.setItem(row, C_QTY, _right(_number_text(item.quantity)))
+        self.table.setItem(row, C_PRICE, _right(_price_text(item.unit_price)))
+        self.table.setItem(row, C_RATE, _right(_number_text(item.vat_rate)))
         net = QTableWidgetItem()
         net.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
         net.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -121,10 +310,7 @@ class ItemsWidget(QWidget):
         set_combo(unit, item.unit)
         unit.currentIndexChanged.connect(self.changed)
         self.table.setCellWidget(row, C_UNIT, unit)
-        cat = make_combo({k: v["label"].split(" – ", 1)[1].split(" (")[0]
-                          for k, v in VAT_CATEGORIES.items()})
-        cat.setToolTip("\n".join(v["label"] for v in VAT_CATEGORIES.values()))
-        set_combo(cat, item.vat_category)
+        cat = _category_combo(item.vat_category)
         cat.currentIndexChanged.connect(lambda _=None, c=cat: self._on_category(c))
         self.table.setCellWidget(row, C_CAT, cat)
         self._updating = False
@@ -160,6 +346,12 @@ class ItemsWidget(QWidget):
             self.add_row(it)
         self.refresh()
 
+    def set_allowances_charges(self, values: list[AllowanceCharge]) -> None:
+        self.allowances.set_values(values)
+
+    def allowances_charges(self, strict: bool = True) -> list[AllowanceCharge]:
+        return self.allowances.values(strict=strict)
+
     def set_reasons(self, reasons: dict[str, str]) -> None:
         for code, edit in self.reason_edits.items():
             edit.setText(reasons.get(code, ""))
@@ -167,22 +359,23 @@ class ItemsWidget(QWidget):
     def reasons(self) -> dict[str, str]:
         return {c: e.text().strip() for c, e in self.reason_edits.items() if e.text().strip()}
 
-    # ---------------------------------------------------------------- Lesen
+    # ---------------------------------------------------------------- reading
     def items(self, strict: bool = True) -> list[LineItem]:
-        """Liest alle Zeilen. Bei ``strict`` führen ungültige Zahlen zu ValueError."""
+        """Read all rows. With ``strict``, invalid numbers raise ValueError."""
         out = []
         for row in range(self.table.rowCount()):
             values = {}
             for col, key in ((C_QTY, "quantity"), (C_PRICE, "unit_price"), (C_RATE, "vat_rate")):
-                if col == C_RATE and self._text(row, col) == "–":  # Kategorie O: kein Satz
+                if col == C_RATE and self._text(row, col) == NO_RATE:  # category O: no rate
                     values[key] = Decimal("0")
                     continue
                 try:
-                    values[key] = to_decimal(self._text(row, col))
+                    values[key] = _parse(self._text(row, col))
                 except ValueError as exc:
                     if strict:
-                        raise ValueError(f"Position {row + 1}: „{self._text(row, col)}“ ist "
-                                         f"keine gültige Zahl ({COLS[col]}).") from exc
+                        raise ValueError(tr("Line {n}: “{text}” is not a valid number "
+                                            "({column}).", n=row + 1, text=self._text(row, col),
+                                            column=tr(COL_LABELS[col]))) from exc
                     values[key] = Decimal("0")
             out.append(LineItem(
                 name=self._text(row, C_NAME), description=self._text(row, C_DESC),
@@ -192,16 +385,10 @@ class ItemsWidget(QWidget):
             ))
         return out
 
-    # ---------------------------------------------------------------- intern
+    # ---------------------------------------------------------------- internal
     def _text(self, row: int, col: int) -> str:
         it = self.table.item(row, col)
         return it.text().strip() if it else ""
-
-    def _set_text(self, row: int, col: int, text: str, right: bool = False) -> None:
-        it = QTableWidgetItem(text)
-        if right:
-            it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.table.setItem(row, col, it)
 
     def _on_category(self, combo) -> None:
         for row in range(self.table.rowCount()):
@@ -211,20 +398,8 @@ class ItemsWidget(QWidget):
 
     def _apply_category_rules(self, row: int) -> None:
         code = self.table.cellWidget(row, C_CAT).currentData()
-        rate_item = self.table.item(row, C_RATE)
-        fixed = VAT_CATEGORIES[code]["rate_fixed"]
         self._updating = True
-        if code == "O":
-            rate_item.setText("–")
-            rate_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-        elif fixed is not None:
-            rate_item.setText(fmt_number(fixed))
-            rate_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-        else:
-            if rate_item.text() in ("–", "0", ""):
-                rate_item.setText(self.default_rate)
-            rate_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-                               | Qt.ItemFlag.ItemIsEditable)
+        _apply_rate_rule(self.table.item(row, C_RATE), code, self.default_rate)
         self._updating = False
         self._update_reason_visibility()
 
@@ -233,9 +408,14 @@ class ItemsWidget(QWidget):
             return
         self.refresh()
 
+    def _on_allowances_changed(self) -> None:
+        self._update_reason_visibility()
+        self.changed.emit()
+
     def _update_reason_visibility(self) -> None:
         used = {self.table.cellWidget(r, C_CAT).currentData()
                 for r in range(self.table.rowCount()) if self.table.cellWidget(r, C_CAT)}
+        used |= self.allowances.categories()
         any_visible = False
         for code, edit in self.reason_edits.items():
             visible = code in used
@@ -245,26 +425,14 @@ class ItemsWidget(QWidget):
         self.reasons_box.setVisible(any_visible)
 
     def refresh(self) -> None:
-        """Zeilenbeträge neu berechnen und ungültige Zahlen markieren."""
+        """Recalculate line amounts and highlight invalid numbers."""
         self._updating = True
         for row in range(self.table.rowCount()):
-            ok = True
-            for col in NUMERIC:
-                it = self.table.item(row, col)
-                if col == C_RATE and it.text() == "–":
-                    continue
-                try:
-                    to_decimal(it.text())
-                    it.setBackground(QBrush())
-                    it.setToolTip("")
-                except ValueError:
-                    it.setBackground(INVALID)
-                    it.setToolTip("Keine gültige Zahl")
-                    ok = False
+            ok = all([_mark(self.table.item(row, col)) for col in NUMERIC])
             net_item = self.table.item(row, C_NET)
             if ok:
                 item = self.items(strict=False)[row]
-                net_item.setText(fmt_money(line_net(item)))
+                net_item.setText(fmt_money(line_net(item), lang=_lang()))
             else:
                 net_item.setText("?")
         self._updating = False
@@ -273,25 +441,38 @@ class ItemsWidget(QWidget):
 
     def show_totals(self, totals: Totals | None, currency: str = "EUR") -> None:
         if totals is None:
-            self.totals_label.setText("<i>Eingaben unvollständig</i>")
+            self.totals_label.setText(f"<i>{tr('Input incomplete')}</i>")
             return
-        # wie im PDF: Umsatzsteuer nur bei Kategorien mit Steuerausweis (S/Z)
+        lang = _lang()
+
+        def money(value: Decimal) -> str:
+            return fmt_money(value, currency, lang)
+
+        # as in the PDF: VAT only for categories that state VAT (S/Z)
         vat_groups = [b for b in totals.breakdown if b.category in VAT_SHOWN]
         other = [b for b in totals.breakdown if b.category not in VAT_SHOWN]
+        muted = "<span style='color:#66788A'>{}</span>"
         rows = []
+        if totals.allowance_total or totals.charge_total:
+            rows.append((tr("Total of lines"), money(totals.line_total)))
+            if totals.allowance_total:
+                rows.append((tr("Allowances"), money(-totals.allowance_total)))
+            if totals.charge_total:
+                rows.append((tr("Charges"), money(totals.charge_total)))
         if vat_groups:
-            rows.append(("Summe netto", fmt_money(totals.line_total, currency)))
+            rows.append((tr("Net total"), money(totals.tax_basis_total)))
             for b in vat_groups:
-                rows.append((f"USt {fmt_rate(b.rate)} auf {fmt_money(b.basis, currency)}",
-                             fmt_money(b.tax, currency)))
+                rows.append((tr("{label} on {amount}",
+                                label=f"{tr('VAT')} {fmt_rate(b.rate, lang)}",
+                                amount=money(b.basis)), money(b.tax)))
         for b in other:
-            short = VAT_CATEGORIES[b.category]["short"]
-            rows.append((f"<span style='color:#66788A'>davon {short} (ohne USt)</span>",
-                         f"<span style='color:#66788A'>{fmt_money(b.basis, currency)}</span>"))
-        rows.append(("<b>Gesamtbetrag</b>", f"<b>{fmt_money(totals.grand_total, currency)}</b>"))
+            short = tr(VAT_CATEGORIES[b.category]["short"])
+            rows.append((muted.format(tr("of which {category} (no VAT)", category=short)),
+                         muted.format(money(b.basis))))
+        rows.append((f"<b>{tr('Total amount')}</b>", f"<b>{money(totals.grand_total)}</b>"))
         if totals.prepaid:
-            rows.append(("Bereits gezahlt", fmt_money(-totals.prepaid, currency)))
-            rows.append(("<b>Zahlbetrag</b>", f"<b>{fmt_money(totals.due_payable, currency)}</b>"))
+            rows.append((tr("Already paid"), money(-totals.prepaid)))
+            rows.append((f"<b>{tr('Amount due')}</b>", f"<b>{money(totals.due_payable)}</b>"))
         html = "<table cellspacing='4' width='100%'>" + "".join(
             f"<tr><td align='right'>{a}</td><td align='right'>&nbsp;&nbsp;{b}</td></tr>"
             for a, b in rows) + "</table>"

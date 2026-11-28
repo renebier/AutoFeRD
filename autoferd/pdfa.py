@@ -1,15 +1,15 @@
-"""PDF/A-3b-Aufbereitung und Einbettung des ZUGFeRD-/Factur-X-XML (mit pikepdf).
+"""PDF/A-3b conversion and embedding of the ZUGFeRD / Factur-X XML (with pikepdf).
 
-Umgesetzt werden die Anforderungen aus PDF/A-3 (ISO 19005-3) und der
-Factur-X-/ZUGFeRD-Spezifikation:
+Implements the requirements of PDF/A-3 (ISO 19005-3) and the Factur-X / ZUGFeRD
+specification:
 
-* XMP-Metadaten mit ``pdfaid:part=3`` / ``pdfaid:conformance=B``
-* PDF/A-Extension-Schema für den Namensraum ``fx`` (Factur-X) samt Werten
+* XMP metadata with ``pdfaid:part=3`` / ``pdfaid:conformance=B``
+* PDF/A extension schema for the ``fx`` (Factur-X) namespace with the values
   ``DocumentType``, ``DocumentFileName``, ``Version``, ``ConformanceLevel``
-* Dokumentinformationen (/Info) inhaltsgleich zu den XMP-Daten
-* OutputIntent mit sRGB-ICC-Profil
-* XML als eingebettete Datei (``/EmbeddedFiles``) mit ``/AFRelationship`` und
-  Verweis im ``/AF``-Array des Katalogs
+* document information (/Info) consistent with the XMP data
+* OutputIntent with an sRGB ICC profile
+* XML as embedded file (``/EmbeddedFiles``) with ``/AFRelationship`` and a
+  reference in the catalogue's ``/AF`` array
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import pikepdf
 from pikepdf import Array, Dictionary, Name, String
 
 from . import APP_NAME, __version__
+from .i18n import tr
 
 FX_NAMESPACE = "urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#"
 
@@ -114,24 +115,28 @@ def build_xmp(*, title: str, author: str, subject: str, created: datetime,
 
 def make_zugferd_pdf(pdf_bytes: bytes, xml_bytes: bytes, *, xml_filename: str,
                      conformance_level: str, title: str, author: str, subject: str = "",
-                     created: datetime | None = None) -> bytes:
-    """Wandelt ein (Sichtteil-)PDF in ein ZUGFeRD-konformes PDF/A-3b um."""
+                     created: datetime | None = None, lang: str = "de") -> bytes:
+    """Convert a (visual) PDF into a ZUGFeRD-compliant PDF/A-3b.
+
+    ``xml_bytes`` must be trusted XML created by AutoFERD; ``lang`` is the
+    document language (``/Lang``) and the language of the default subject.
+    """
     created = (created or datetime.now(timezone.utc)).astimezone(timezone.utc)
     created = created.replace(microsecond=0)
-    subject = subject or f"Elektronische Rechnung ({conformance_level})"
+    subject = subject or tr("Electronic invoice ({level})", lang, level=conformance_level)
     producer = f"{APP_NAME} {__version__}"
 
     with pikepdf.open(io.BytesIO(pdf_bytes)) as pdf:
         root = pdf.Root
 
-        # 1) Dokumentinformationen – identisch zu XMP
+        # 1) document information – identical to the XMP data
         pdf.trailer.Info = pdf.make_indirect(Dictionary(
             Title=String(title), Author=String(author), Subject=String(subject),
             Creator=String(producer), Producer=String(producer),
             CreationDate=String(_pdf_date(created)), ModDate=String(_pdf_date(created)),
         ))
 
-        # 2) XMP-Metadaten
+        # 2) XMP metadata
         xmp = build_xmp(title=title, author=author, subject=subject, created=created,
                         xml_filename=xml_filename, conformance_level=conformance_level)
         meta = pdf.make_stream(xmp)
@@ -148,7 +153,7 @@ def make_zugferd_pdf(pdf_bytes: bytes, xml_bytes: bytes, *, xml_filename: str,
             Info=String("sRGB IEC61966-2.1"), DestOutputProfile=icc,
         ))])
 
-        # 4) XML einbetten (EmbeddedFile + Filespec mit AFRelationship)
+        # 4) embed the XML (EmbeddedFile + Filespec with AFRelationship)
         ef = pdf.make_stream(xml_bytes)
         ef.Type = Name.EmbeddedFile
         ef.Subtype = Name("/text/xml")
@@ -167,7 +172,7 @@ def make_zugferd_pdf(pdf_bytes: bytes, xml_bytes: bytes, *, xml_filename: str,
         root.AF = Array([filespec])
         root.PageMode = Name.UseAttachments
         root.MarkInfo = Dictionary(Marked=False)
-        root.Lang = String("de-DE")
+        root.Lang = String("de-DE" if lang == "de" else "en")
 
         out = io.BytesIO()
         pdf.save(out, min_version="1.7", fix_metadata_version=False,

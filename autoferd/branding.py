@@ -1,4 +1,4 @@
-"""App-Symbol von AutoFERD (mit Pillow gezeichnet, ohne Qt – auch für den EXE-Build)."""
+"""AutoFERD application icon (drawn with Pillow, without Qt – also used by the EXE build)."""
 
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ def _font(size: int):
 
 @lru_cache(maxsize=16)
 def icon_png(size: int = 256) -> bytes:
-    """Abgerundetes Quadrat mit Farbverlauf, stilisiertem Beleg und Euro-Zeichen."""
+    """Rounded square with a gradient, a stylised receipt and a euro sign."""
     from PIL import Image, ImageDraw
 
-    scale = 4  # überabtasten für glatte Kanten
+    scale = 4  # supersample for smooth edges
     s = size * scale
     gradient = Image.new("RGBA", (s, s))
     draw = ImageDraw.Draw(gradient)
@@ -39,7 +39,7 @@ def icon_png(size: int = 256) -> bytes:
     img.paste(gradient, mask=mask)
 
     d = ImageDraw.Draw(img)
-    # stilisierter Beleg mit Eselsohr
+    # stylised receipt with a dog-ear
     left, top, right, bottom = s * 0.27, s * 0.17, s * 0.73, s * 0.83
     fold = s * 0.12
     d.polygon([(left, top), (right - fold, top), (right, top + fold), (right, bottom),
@@ -48,7 +48,7 @@ def icon_png(size: int = 256) -> bytes:
               fill=(200, 214, 232, 255))
     d.text((s * 0.5, s * 0.52), "€", font=_font(int(s * 0.36)), fill=(*ACCENT_DARK, 255),
            anchor="mm")
-    for i in range(2):  # Textzeilen am Belegfuß
+    for i in range(2):  # text lines at the bottom of the receipt
         y = s * (0.70 + i * 0.055)
         d.rounded_rectangle((s * 0.34, y, s * (0.66 - i * 0.08), y + s * 0.025),
                             radius=int(s * 0.012), fill=(170, 190, 215, 255))
@@ -60,7 +60,7 @@ def icon_png(size: int = 256) -> bytes:
 
 
 def write_ico(path: str | Path) -> Path:
-    """Schreibt ein Windows-Symbol (.ico) mit allen üblichen Größen."""
+    """Write a Windows icon (.ico) with all common sizes."""
     from PIL import Image
 
     path = Path(path)

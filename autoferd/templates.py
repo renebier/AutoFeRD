@@ -1,13 +1,14 @@
-"""Rechnungsvorlagen: wiederverwendbare Teile einer Rechnung als benannte Vorlage.
+"""Invoice templates: reusable parts of an invoice stored as named templates.
 
-Eine Vorlage enthält nur die ausgewählten **Bausteine** einer Rechnung (z. B. Absender
-mit Logo, Stammkunde, wiederkehrende Positionen, Zahlungsbedingungen, Gestaltung).
-Beim Anwenden werden genau diese Felder in eine neue oder bestehende Rechnung
-übernommen; Rechnungsnummer und Daten bleiben unberührt. Das Zahlungsziel wird
-als Anzahl Tage gespeichert und auf das aktuelle Rechnungsdatum gerechnet.
+A template contains only the selected **parts** of an invoice (e.g. seller with logo,
+regular customer, recurring lines, payment terms, design). Applying a template copies
+exactly these fields into a new or existing invoice; invoice number and dates are left
+untouched. The payment period is stored as a number of days and added to the current
+invoice date.
 
-Vorlagen liegen als einzelne JSON-Dateien (``*.vorlage.json``) im Benutzerordner
-und lassen sich exportieren/importieren, z. B. um sie im Team weiterzugeben.
+Templates are stored as individual JSON files (``*.template.json``) in the user's
+configuration directory and can be exported/imported, e.g. to share them in a team.
+Templates of AutoFERD 0.1 (German part names, ``*.vorlage.json``) are still read.
 """
 
 from __future__ import annotations
@@ -22,35 +23,59 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .i18n import get_language, tr
 from .model import Invoice
 
-FORMAT = "autoferd-vorlage"
+FORMAT = "autoferd-template"
+LEGACY_FORMATS = ("autoferd-vorlage",)
 VERSION = 1
-SUFFIX = ".vorlage.json"
-DEFAULT_FILE = "standard.txt"
+SUFFIX = ".template.json"
+LEGACY_SUFFIXES = (".vorlage.json",)
+DEFAULT_FILE = "default.txt"
+LEGACY_DEFAULT_FILES = ("standard.txt",)
+DIR_NAME = "templates"
+LEGACY_DIR_NAMES = ("Vorlagen",)
+ENV_DIR = "AUTOFERD_TEMPLATES"
+LEGACY_ENV_DIRS = ("AUTOFERD_VORLAGEN",)
 MAX_NAME = 80
 
-# Baustein → (Beschreibung, Felder der Rechnung)
+# part → (description, invoice fields)
 PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "absender": ("Absender, Bankverbindung und Logo", ("seller", "bank", "logo")),
-    "empfaenger": ("Empfänger und Referenzen",
-                   ("buyer", "buyer_reference", "order_reference", "contract_reference")),
-    "positionen": ("Positionen und Befreiungsgründe", ("items", "exemption_reasons")),
-    "zahlung": ("Zahlungsbedingungen, Zahlungsart und Zahlungsziel",
-                ("payment_terms", "payment_means")),
-    "gestaltung": ("Gestaltung (Farbe, Einleitung, Schlusstext, Fußzeile)", ("design",)),
-    "einstellungen": ("ZUGFeRD-Profil, Rechnungsart und Bemerkung",
-                      ("profile", "type_code", "note")),
+    "seller": ("Seller, bank account and logo", ("seller", "bank", "logo", "creditor_id")),
+    "buyer": ("Buyer, references and delivery address",
+              ("buyer", "buyer_reference", "order_reference", "contract_reference", "ship_to",
+               "mandate_reference", "debtor_iban")),
+    "items": ("Lines, allowances/charges and exemption reasons",
+              ("items", "allowances_charges", "exemption_reasons")),
+    "payment": ("Payment terms, payment means, discount and payment period",
+                ("payment_terms", "payment_means", "cash_discount_percent",
+                 "cash_discount_days")),
+    "design": ("Design (colour, introduction, closing text, footer)", ("design",)),
+    "settings": ("ZUGFeRD profile, invoice type, language and note",
+                 ("profile", "type_code", "language", "note")),
 }
-DEFAULT_PARTS = ("absender", "zahlung", "gestaltung")
+DEFAULT_PARTS = ("seller", "payment", "design")
+# German part names of AutoFERD 0.1
+LEGACY_PARTS = {"absender": "seller", "empfaenger": "buyer", "positionen": "items",
+                "zahlung": "payment", "gestaltung": "design", "einstellungen": "settings"}
+
+
+def normalize_part(part: str) -> str:
+    """Map a (possibly German legacy) part name to the current name."""
+    return LEGACY_PARTS.get(part, part)
+
+
+def part_label(part: str) -> str:
+    """Translated description of a part."""
+    return tr(PARTS[part][0]) if part in PARTS else part
 
 
 class TemplateError(ValueError):
-    """Vorlage ungültig, nicht gefunden oder nicht speicherbar."""
+    """Template invalid, not found or cannot be saved."""
 
 
 class TemplateExistsError(TemplateError):
-    """Eine Vorlage mit diesem Namen existiert bereits."""
+    """A template with this name already exists."""
 
 
 def _now() -> str:
@@ -60,18 +85,18 @@ def _now() -> str:
 def check_name(name: str) -> str:
     name = " ".join((name or "").split())
     if not name:
-        raise TemplateError("Bitte einen Namen für die Vorlage angeben.")
+        raise TemplateError(tr("Please enter a name for the template."))
     if len(name) > MAX_NAME:
-        raise TemplateError(f"Der Name ist zu lang (höchstens {MAX_NAME} Zeichen).")
+        raise TemplateError(tr("The name is too long (at most {max} characters).", max=MAX_NAME))
     return name
 
 
 def slugify(name: str) -> str:
-    """Dateiname zu einem Vorlagennamen (ohne Endung)."""
+    """File name for a template name (without suffix)."""
     text = check_name(name).lower()
     for src, dst in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
         text = text.replace(src, dst)
-    return re.sub(r"[^a-z0-9]+", "-", text).strip("-") or "vorlage"
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-") or "template"
 
 
 @dataclass
@@ -85,7 +110,7 @@ class InvoiceTemplate:
     modified: str = ""
 
     def summary(self) -> str:
-        return ", ".join(PARTS[p][0] for p in self.parts if p in PARTS)
+        return ", ".join(part_label(p) for p in self.parts if p in PARTS)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -97,55 +122,68 @@ class InvoiceTemplate:
 
     @classmethod
     def from_dict(cls, raw: Any) -> InvoiceTemplate:
-        if not isinstance(raw, dict) or raw.get("format") != FORMAT:
-            raise TemplateError("Die Datei ist keine AutoFERD-Vorlage.")
-        if int(raw.get("version", 0)) > VERSION:
-            raise TemplateError("Die Vorlage stammt aus einer neueren AutoFERD-Version.")
-        parts = [p for p in raw.get("parts", []) if p in PARTS]
+        if not isinstance(raw, dict) or raw.get("format") not in (FORMAT, *LEGACY_FORMATS):
+            raise TemplateError(tr("The file is not an AutoFERD template."))
+        try:
+            version = int(raw.get("version", 0))
+        except (TypeError, ValueError) as exc:
+            raise TemplateError(tr("The file is not an AutoFERD template.")) from exc
+        if version > VERSION:
+            raise TemplateError(tr("The template was created by a newer AutoFERD version."))
+        raw_parts = raw.get("parts") if isinstance(raw.get("parts"), list) else []
+        parts = [p for p in PARTS if p in {normalize_part(str(x)) for x in raw_parts}]
         if not parts:
-            raise TemplateError("Die Vorlage enthält keine bekannten Bausteine.")
-        data = raw.get("data") or {}
+            raise TemplateError(tr("The template contains no known parts."))
+        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
         allowed = {key for p in parts for key in PARTS[p][1]}
         data = {k: v for k, v in data.items() if k in allowed}
         due = raw.get("due_days")
-        template = cls(name=check_name(raw.get("name", "")), parts=parts, data=data,
+        try:
+            due_days = int(due) if due is not None else None
+        except (TypeError, ValueError) as exc:
+            raise TemplateError(tr("The template contains invalid data: {error}",
+                                   error=exc)) from exc
+        template = cls(name=check_name(str(raw.get("name") or "")), parts=parts, data=data,
                        description=str(raw.get("description") or ""),
-                       due_days=int(due) if due is not None else None,
+                       due_days=due_days,
                        created=str(raw.get("created") or ""),
                        modified=str(raw.get("modified") or ""))
-        template.preview()  # prüft, ob die Daten zu einer Rechnung passen
+        template.preview()  # checks that the data fits an invoice
         return template
 
     def preview(self) -> Invoice:
-        """Die Vorlage angewendet auf eine leere Rechnung (prüft zugleich die Daten)."""
+        """The template applied to an empty invoice (also validates the data)."""
         try:
             return apply_template(self, Invoice(issue_date=date(2000, 1, 1)))
         except (TypeError, ValueError, KeyError, AttributeError) as exc:
-            raise TemplateError(f"Die Vorlage „{self.name}“ enthält ungültige Daten: {exc}") \
-                from exc
+            raise TemplateError(tr("The template “{name}” contains invalid data: "
+                                   "{error}", name=self.name, error=exc)) from exc
 
 
-def blank_invoice(today: date | None = None) -> Invoice:
-    """Neue, leere Rechnung mit sinnvollen Standardwerten."""
+def blank_invoice(today: date | None = None, language: str | None = None) -> Invoice:
+    """New, empty invoice with sensible defaults (invoice language = UI language)."""
     today = today or date.today()
-    return Invoice(issue_date=today, delivery_date=today, due_date=today + timedelta(days=14),
-                   payment_terms="Zahlbar innerhalb von 14 Tagen ohne Abzug.")
+    lang = language or get_language()
+    return Invoice(language=lang, issue_date=today, delivery_date=today,
+                   due_date=today + timedelta(days=14),
+                   payment_terms=tr("Payable within 14 days without deduction.", lang))
 
 
 def create_template(invoice: Invoice, name: str, parts: list[str] | tuple[str, ...],
                     description: str = "") -> InvoiceTemplate:
-    """Erstellt eine Vorlage aus den gewählten Bausteinen einer Rechnung."""
+    """Create a template from the selected parts of an invoice."""
     name = check_name(name)
+    parts = [normalize_part(p) for p in parts]
     unknown = [p for p in parts if p not in PARTS]
     if unknown:
-        raise TemplateError(f"Unbekannte Bausteine: {', '.join(unknown)}")
+        raise TemplateError(tr("Unknown parts: {parts}", parts=", ".join(unknown)))
     if not parts:
-        raise TemplateError("Bitte mindestens einen Baustein für die Vorlage auswählen.")
+        raise TemplateError(tr("Please select at least one part for the template."))
     ordered = [p for p in PARTS if p in parts]
     full = invoice.to_dict()
     data = {key: deepcopy(full[key]) for p in ordered for key in PARTS[p][1]}
     due_days = None
-    if "zahlung" in ordered and invoice.due_date and invoice.issue_date:
+    if "payment" in ordered and invoice.due_date and invoice.issue_date:
         due_days = max((invoice.due_date - invoice.issue_date).days, 0)
     stamp = _now()
     return InvoiceTemplate(name=name, parts=ordered, data=data, description=description.strip(),
@@ -154,7 +192,7 @@ def create_template(invoice: Invoice, name: str, parts: list[str] | tuple[str, .
 
 def apply_template(template: InvoiceTemplate, invoice: Invoice | None = None, *,
                    today: date | None = None) -> Invoice:
-    """Überträgt die Bausteine der Vorlage auf eine Rechnung (Standard: neue Rechnung)."""
+    """Copy the template's parts into an invoice (default: a new invoice)."""
     base = invoice if invoice is not None else blank_invoice(today)
     merged = base.to_dict()
     merged.update(deepcopy(template.data))
@@ -164,46 +202,74 @@ def apply_template(template: InvoiceTemplate, invoice: Invoice | None = None, *,
     return result
 
 
-# ====================================================================== Ablage
+# ====================================================================== storage
+
+def _config_base() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "AutoFERD"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "AutoFERD"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autoferd"
+
 
 def default_template_dir() -> Path:
-    """Benutzerordner für Vorlagen (überschreibbar mit AUTOFERD_VORLAGEN)."""
-    env = os.environ.get("AUTOFERD_VORLAGEN")
-    if env:
-        return Path(env)
-    if sys.platform == "win32":
-        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "AutoFERD"
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "AutoFERD"
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autoferd"
-    return base / "Vorlagen"
+    """User directory for templates (override with ``AUTOFERD_TEMPLATES``).
+
+    If only the directory of AutoFERD 0.1 (``Vorlagen``) exists, it keeps being used.
+    """
+    for var in (ENV_DIR, *LEGACY_ENV_DIRS):
+        if os.environ.get(var):
+            return Path(os.environ[var])
+    base = _config_base()
+    current = base / DIR_NAME
+    if not current.exists():
+        for legacy in LEGACY_DIR_NAMES:
+            if (base / legacy).is_dir():
+                return base / legacy
+    return current
 
 
 class TemplateStore:
-    """Vorlagen als einzelne JSON-Dateien in einem Ordner."""
+    """Templates as individual JSON files in a directory."""
 
     def __init__(self, directory: str | Path | None = None):
         self.directory = Path(directory) if directory else default_template_dir()
 
-    # ------------------------------------------------------------ Lesen
+    # ------------------------------------------------------------ reading
     def _path(self, name: str) -> Path:
         return self.directory / f"{slugify(name)}{SUFFIX}"
+
+    def _legacy_paths(self, name: str) -> list[Path]:
+        return [self.directory / f"{slugify(name)}{suffix}" for suffix in LEGACY_SUFFIXES]
+
+    def _existing_path(self, name: str) -> Path | None:
+        """Path of the stored file of a template (current or legacy suffix)."""
+        for path in (self._path(name), *self._legacy_paths(name)):
+            if path.is_file():
+                return path
+        return None
 
     def _read(self, path: Path) -> InvoiceTemplate:
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise TemplateError(f"Vorlage „{path.name}“ kann nicht gelesen werden: {exc}") \
-                from exc
+            raise TemplateError(tr("The template “{name}” cannot be read: {error}",
+                                   name=path.name, error=exc)) from exc
         return InvoiceTemplate.from_dict(raw)
 
+    def _files(self) -> list[Path]:
+        files: dict[str, Path] = {}
+        for suffix in (*LEGACY_SUFFIXES, SUFFIX):   # current files win over legacy ones
+            for path in sorted(self.directory.glob(f"*{suffix}")):
+                files[path.name[:-len(suffix)]] = path
+        return list(files.values())
+
     def list(self) -> list[InvoiceTemplate]:
-        """Alle lesbaren Vorlagen, nach Namen sortiert (defekte Dateien werden übersprungen)."""
+        """All readable templates sorted by name (broken files are skipped)."""
         if not self.directory.is_dir():
             return []
         out = []
-        for path in sorted(self.directory.glob(f"*{SUFFIX}")):
+        for path in self._files():
             try:
                 out.append(self._read(path))
             except TemplateError:
@@ -215,41 +281,47 @@ class TemplateStore:
 
     def exists(self, name: str) -> bool:
         try:
-            return self._path(name).is_file()
+            return self._existing_path(name) is not None
         except TemplateError:
             return False
 
     def load(self, name: str) -> InvoiceTemplate:
-        path = self._path(name)
-        if not path.is_file():
-            raise TemplateError(f"Vorlage „{name}“ nicht gefunden.")
+        path = self._existing_path(name)
+        if path is None:
+            raise TemplateError(tr("Template “{name}” not found.", name=name))
         return self._read(path)
 
-    # ------------------------------------------------------------ Schreiben
+    # ------------------------------------------------------------ writing
     def save(self, template: InvoiceTemplate, *, overwrite: bool = False) -> Path:
-        path = self._path(template.name)
-        if path.exists():
+        existing = self._existing_path(template.name)
+        if existing is not None:
             if not overwrite:
-                raise TemplateExistsError(f"Eine Vorlage „{template.name}“ gibt es bereits.")
+                raise TemplateExistsError(tr("A template “{name}” already exists.",
+                                             name=template.name))
             try:
-                template.created = self._read(path).created or template.created
+                template.created = self._read(existing).created or template.created
             except TemplateError:
                 pass
         template.modified = _now()
         template.created = template.created or template.modified
+        path = self._path(template.name)
         self.directory.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
+        tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(template.to_dict(), ensure_ascii=False, indent=2),
                        encoding="utf-8")
         tmp.replace(path)
+        for legacy in self._legacy_paths(template.name):   # migrated to the new suffix
+            legacy.unlink(missing_ok=True)
         return path
 
+    def _unlink(self, name: str) -> None:
+        for path in (self._path(name), *self._legacy_paths(name)):
+            path.unlink(missing_ok=True)
+
     def delete(self, name: str) -> None:
-        path = self._path(name)
-        if not path.is_file():
-            raise TemplateError(f"Vorlage „{name}“ nicht gefunden.")
-        was_default = self.default_name() == self.load(name).name
-        path.unlink()
+        template = self.load(name)
+        was_default = self.default_name() == template.name
+        self._unlink(name)
         if was_default:
             self.set_default(None)
 
@@ -257,9 +329,10 @@ class TemplateStore:
         template = self.load(old)
         new = check_name(new)
         if self._path(new) != self._path(old) and self.exists(new):
-            raise TemplateExistsError(f"Eine Vorlage „{new}“ gibt es bereits.")
+            raise TemplateExistsError(tr("A template “{name}” already exists.",
+                                         name=new))
         was_default = self.default_name() == template.name
-        self._path(old).unlink()
+        self._unlink(old)
         template.name = new
         self.save(template, overwrite=True)
         if was_default:
@@ -277,24 +350,29 @@ class TemplateStore:
         self.save(template, overwrite=overwrite)
         return template
 
-    # ------------------------------------------------------------ Standardvorlage
+    # ------------------------------------------------------------ default template
+    def _marker(self) -> Path:
+        return self.directory / DEFAULT_FILE
+
     def default_name(self) -> str | None:
-        """Name der Vorlage, die für neue Rechnungen verwendet wird (falls vorhanden)."""
-        marker = self.directory / DEFAULT_FILE
-        try:
-            name = marker.read_text(encoding="utf-8").strip()
-        except OSError:
-            return None
-        return name if name and self.exists(name) else None
+        """Name of the template used for new invoices (if any)."""
+        for marker in (self._marker(), *(self.directory / f for f in LEGACY_DEFAULT_FILES)):
+            try:
+                name = marker.read_text(encoding="utf-8").strip()
+            except OSError:
+                continue
+            return name if name and self.exists(name) else None
+        return None
 
     def set_default(self, name: str | None) -> None:
-        marker = self.directory / DEFAULT_FILE
+        for legacy in LEGACY_DEFAULT_FILES:
+            (self.directory / legacy).unlink(missing_ok=True)
         if name is None:
-            marker.unlink(missing_ok=True)
+            self._marker().unlink(missing_ok=True)
             return
         name = self.load(name).name
         self.directory.mkdir(parents=True, exist_ok=True)
-        marker.write_text(name, encoding="utf-8")
+        self._marker().write_text(name, encoding="utf-8")
 
     def default_template(self) -> InvoiceTemplate | None:
         name = self.default_name()
@@ -306,11 +384,11 @@ class TemplateStore:
             return None
 
 
-LEGACY_NAME = "Standard-Absender"
+LEGACY_NAME = "Default seller"
 
 
 def migrate_legacy(payload: str, store: TemplateStore) -> InvoiceTemplate | None:
-    """Übernimmt die frühere Absender-Vorlage (AutoFERD 0.1) als Standardvorlage."""
+    """Turn the former seller template (AutoFERD 0.1 settings) into the default template."""
     if not payload or store.list():
         return None
     try:
@@ -322,8 +400,8 @@ def migrate_legacy(payload: str, store: TemplateStore) -> InvoiceTemplate | None
         })
     except (ValueError, KeyError, TypeError):
         return None
-    template = create_template(inv, LEGACY_NAME, ["absender", "zahlung"],
-                               "Aus der bisherigen Absender-Vorlage übernommen.")
+    template = create_template(inv, tr(LEGACY_NAME), ["seller", "payment"],
+                               tr("Taken over from the previous seller template."))
     template.due_days = None
     store.save(template, overwrite=True)
     store.set_default(template.name)

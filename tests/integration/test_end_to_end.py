@@ -1,4 +1,4 @@
-"""Ende-zu-Ende: JSON → CLI → ZUGFeRD-PDF → Extraktion und Prüfung."""
+"""End to end: JSON → CLI → ZUGFeRD PDF → extraction and validation."""
 
 import io
 
@@ -24,7 +24,7 @@ def test_sample_through_cli(any_sample, tmp_path):
     filename, xml = facturx.get_xml_from_pdf(data, check_xsd=False)
     assert filename == PROFILES[any_sample.profile]["filename"]
 
-    # Beträge im XML stimmen mit der Berechnung überein
+    # amounts in the XML match the calculation
     root = etree.fromstring(xml)
     totals = compute(any_sample)
     summ = ".//ram:SpecifiedTradeSettlementHeaderMonetarySummation"

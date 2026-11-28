@@ -1,4 +1,4 @@
-"""Logo-Import, Normalisierung (PDF/A) und Größenberechnung."""
+"""Logo import, normalisation (PDF/A) and size calculation."""
 
 import base64
 import io
@@ -7,7 +7,7 @@ from decimal import Decimal as D
 import pytest
 from PIL import Image
 
-from autoferd import logo as L  # noqa: N812 (kurzer Alias)
+from autoferd import logo as L  # noqa: N812 (short alias)
 from autoferd.model import Invoice, Logo
 from tests import logo_images as imgs
 
@@ -30,8 +30,8 @@ class TestNormalize:
 
     def test_transparency_flattened_to_white(self):
         img = open_png(L.normalize_image(imgs.rgba_png()))
-        assert img.getpixel((2, 2)) == (255, 255, 255)        # vorher transparent
-        assert img.getpixel((200, 100)) == (200, 30, 30)       # Motiv bleibt erhalten
+        assert img.getpixel((2, 2)) == (255, 255, 255)        # transparent before
+        assert img.getpixel((200, 100)) == (200, 30, 30)       # the motif is kept
 
     def test_large_image_downscaled(self):
         big = imgs.rgb_png(size=(4000, 1000))
@@ -49,10 +49,10 @@ class TestNormalize:
         assert L.normalize_image(once) == once
 
     @pytest.mark.parametrize("data,message", [
-        (b"", "leer"),
-        (b"kein bild", "nicht unterstützt"),
-        (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "kein SVG"),
-        (b"%PDF-1.4 ...", "nicht unterstützt"),
+        (b"", "empty"),
+        (b"not an image", "Unsupported image format"),
+        (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "no SVG"),
+        (b"%PDF-1.4 ...", "Unsupported image format"),
     ])
     def test_invalid_input(self, data, message):
         with pytest.raises(L.LogoError, match=message):
@@ -62,6 +62,22 @@ class TestNormalize:
         monkeypatch.setattr(L, "MAX_FILE_BYTES", 100)
         with pytest.raises(L.LogoError, match="10 MB"):
             L.normalize_image(imgs.rgb_png())
+
+    def test_decompression_bomb_rejected(self, monkeypatch):
+        monkeypatch.setattr(L, "MAX_SOURCE_PIXELS", 1000)
+        with pytest.raises(L.LogoError, match="too large"):
+            L.normalize_image(imgs.rgb_png(size=(100, 100)))
+
+    def test_message_in_german(self, german_ui):
+        with pytest.raises(L.LogoError, match="Die Logo-Datei ist leer"):
+            L.normalize_image(b"")
+
+    def test_cache_is_bounded_and_keyed_by_digest(self, monkeypatch):
+        monkeypatch.setattr(L, "_CACHE", {})
+        for i in range(L._CACHE_SIZE + 5):
+            L.normalize_image(imgs.rgb_png(size=(10 + i, 10)))
+        assert len(L._CACHE) == L._CACHE_SIZE
+        assert all(len(key) == 32 for key in L._CACHE)      # SHA-256 digests, not images
 
 
 class TestEncoding:
@@ -75,8 +91,8 @@ class TestEncoding:
         assert L.decode(uri) == png
 
     def test_invalid_base64(self):
-        with pytest.raises(L.LogoError, match="beschädigt"):
-            L.decode("das ist kein base64!")
+        with pytest.raises(L.LogoError, match="corrupt"):
+            L.decode("this is not base64!")
 
 
 class TestLoading:
@@ -89,11 +105,11 @@ class TestLoading:
         assert open_png(L.logo_png(logo)).mode == "RGB"
 
     def test_missing_file(self, tmp_path):
-        with pytest.raises(L.LogoError, match="nicht gelesen"):
-            L.logo_from_file(tmp_path / "fehlt.png")
+        with pytest.raises(L.LogoError, match="cannot be read"):
+            L.logo_from_file(tmp_path / "missing.png")
 
     def test_logo_png_normalizes_raw_rgba(self):
-        # z. B. von Hand in die JSON-Datei geschriebenes RGBA-PNG
+        # e.g. an RGBA PNG written into the JSON file by hand
         logo = Logo(data=base64.b64encode(imgs.rgba_png()).decode())
         assert open_png(L.logo_png(logo)).mode == "RGB"
 
@@ -118,14 +134,14 @@ class TestBox:
     @pytest.mark.parametrize("position,max_h", [("left", D("26")), ("right", D("16"))])
     def test_tall_logo_limited_by_height(self, position, max_h):
         w, h = L.box_mm(self._logo((100, 100), position=position, width_mm=D("60")))
-        assert h == max_h and w == max_h  # quadratisch → Breite folgt der Höhe
+        assert h == max_h and w == max_h  # square → the width follows the height
 
     def test_aspect_ratio_preserved(self):
         w, h = L.box_mm(self._logo((300, 100), position="left", width_mm=D("72")))
         assert w / h == D("3")
 
     def test_unknown_position_uses_right_limit(self):
-        _, h = L.box_mm(self._logo((100, 100), position="mitte", width_mm=D("60")))
+        _, h = L.box_mm(self._logo((100, 100), position="middle", width_mm=D("60")))
         assert h == D("16")
 
 

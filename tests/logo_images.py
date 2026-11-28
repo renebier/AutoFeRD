@@ -1,4 +1,4 @@
-"""Testbilder in verschiedenen Formaten und Farbmodellen (für Logo-Tests)."""
+"""Test images in various formats and colour models (for the logo tests)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def _save(img: Image.Image, fmt: str, **kw) -> bytes:
 
 
 def rgba_png(size=(400, 200)) -> bytes:
-    """Rotes Oval auf vollständig transparentem Hintergrund."""
+    """Red oval on a fully transparent background."""
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     ImageDraw.Draw(img).ellipse((20, 20, size[0] - 20, size[1] - 20), fill=(200, 30, 30, 255))
     return _save(img, "PNG")
@@ -57,7 +57,7 @@ def webp(size=(300, 100)) -> bytes:
 
 
 def exif_rotated_jpeg() -> bytes:
-    """200×100 Pixel, aber EXIF-Orientierung 6 (90° drehen) → 100×200 nach dem Import."""
+    """200×100 pixels, but EXIF orientation 6 (rotate 90°) → 100×200 after import."""
     img = Image.new("RGB", (200, 100), (0, 0, 0))
     exif = Image.Exif()
     exif[0x0112] = 6
