@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +23,11 @@ def run(argv: list[str] | None = None) -> int:
     # UI language: saved choice (Settings menu), otherwise AUTOFERD_LANG / system locale
     saved = QSettings(APP_NAME, APP_NAME).value(UI_LANGUAGE_KEY, "", str)
     set_language(saved or None)
+    if not saved and not os.environ.get("AUTOFERD_LANG"):
+        # Qt knows the OS user interface language reliably, also on Windows and macOS
+        from PySide6.QtCore import QLocale
+
+        set_language(QLocale.system().name())
     _install_qt_translations(app)
     apply_style(app)
     window = MainWindow()

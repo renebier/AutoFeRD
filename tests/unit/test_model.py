@@ -134,6 +134,12 @@ class TestJson:
                                  "allowances_charges": raw if raw != "text" else None})
         assert inv.seller == Party() and inv.items == [] and inv.allowances_charges == []
 
+    @pytest.mark.parametrize("raw,expected", [("false", False), ("true", True), (False, False),
+                                              (1, True), ("0", False)])
+    def test_bool_decoding(self, raw, expected):
+        inv = Invoice.from_dict({"allowances_charges": [{"is_charge": raw, "amount": "1"}]})
+        assert inv.allowances_charges[0].is_charge is expected
+
     def test_from_dict_requires_object(self):
         with pytest.raises(ValueError, match="JSON object"):
             Invoice.from_dict([1, 2])

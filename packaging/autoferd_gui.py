@@ -1,4 +1,4 @@
-"""PyInstaller-Einstieg der GUI-Anwendung (AutoFERD.exe, ohne Konsolenfenster)."""
+"""PyInstaller entry point of the GUI application (AutoFERD.exe, without console window)."""
 
 import sys
 

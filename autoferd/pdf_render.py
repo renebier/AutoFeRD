@@ -52,6 +52,7 @@ from .design import fill_placeholders, rgb, tint
 from .i18n import tr
 from .logo import LogoError, box_mm, logo_png
 from .model import Invoice, Party
+from .payment_qr import epc_payload, qr_flowable
 
 FONT = "AutoFERD-Sans"
 FONT_BOLD = "AutoFERD-Sans-Bold"
@@ -491,7 +492,7 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
             _p(vat, st["cell_r"]),
             _p(fmt_money(line_net(item), invoice.currency, lang), st["cell_r"]),
         ])
-    col = [11 * mm, None, 16 * mm, 22 * mm, 23 * mm, 14 * mm, 25 * mm]
+    col = [13 * mm, None, 16 * mm, 22 * mm, 23 * mm, 14 * mm, 25 * mm]
     if not show_vat:  # no VAT in the XML → no VAT column
         rows = [row[:5] + row[6:] for row in rows]
         col = col[:5] + col[6:]
@@ -646,7 +647,11 @@ def _payment_block(invoice: Invoice, totals: Totals, st) -> list:
         if reference:
             text += f" {reference}."
         out.append(Spacer(1, 2 * mm))
-        out.append(_p(text, st["body"]))
+        payload = epc_payload(invoice, totals.due_payable) if invoice.design.payment_qr else None
+        if payload:
+            out.append(_with_qr(_p(text, st["body"]), payload, t("Scan to pay"), st))
+        else:
+            out.append(_p(text, st["body"]))
     elif invoice.payment_means in PAYMENT_MEANS_DIRECT_DEBIT:
         amount = fmt_money(totals.due_payable, cur, lang)
         if invoice.due_date:
@@ -666,3 +671,23 @@ def _payment_block(invoice: Invoice, totals: Totals, st) -> list:
         means = t(PAYMENT_MEANS.get(invoice.payment_means, ""))
         out.append(_p(t("Payment method: {means}", means=means), st["body"]))
     return out
+
+
+QR_SIZE = 24 * mm
+
+
+def _with_qr(paragraph: Paragraph, payload: str, caption: str, st) -> Table:
+    """Payment text with the GiroCode (EPC QR code) on its right."""
+    caption_style = ParagraphStyle("qrcaption", parent=st["small"], alignment=1, fontSize=6.5,
+                                   leading=8)
+    width = PAGE_W - LEFT - RIGHT
+    table = Table([[paragraph, [qr_flowable(payload, QR_SIZE), _p(caption, caption_style)]]],
+                  colWidths=[width - QR_SIZE - 6 * mm, QR_SIZE + 6 * mm])
+    table.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+        ("FONTNAME", (0, 0), (-1, -1), FONT),   # the default would be Helvetica
+    ]))
+    return KeepTogether([table])

@@ -230,7 +230,7 @@ class TestTaxDisplay:
         assert "Summe netto" in text
 
     @pytest.mark.parametrize("category,hint", [
-        ("E", "Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG"),
+        ("E", "Umsatzsteuerbefreiter Kleinunternehmer gemäß § 19 UStG – es wird keine Umsatzsteuer berechnet"),
         ("AE", "Steuerschuldnerschaft des Leistungsempfängers"),
         ("K", "Steuerfreie innergemeinschaftliche Lieferung"),
         ("G", "Steuerfreie Ausfuhrlieferung"),
@@ -238,7 +238,7 @@ class TestTaxDisplay:
     ])
     def test_no_vat_for_other_categories(self, invoice, category, hint):
         text = pdf_text(render_pdf(self.only(invoice, category)))
-        assert f"Hinweis: {hint}" in text
+        assert f"Hinweis: {hint}" in " ".join(text.split())  # may wrap
         assert not self.VAT_LINE.search(text)
         assert "Steuerart" not in text and "Summe netto" not in text
         assert "Steuerbetrag" not in text

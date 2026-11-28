@@ -1,5 +1,7 @@
 # AutoFERD – Recherche: ZUGFeRD und E-Rechnung
 
+> 🇬🇧 English version: [RESEARCH.md](RESEARCH.md)
+
 **Wissensbasis zu ZUGFeRD und zur E-Rechnung in Deutschland, Österreich und dem Euro-Raum**
 
 > **Stand:** 27. November 2026
@@ -169,6 +171,8 @@ Bei einer E-Rechnung müssen sie im **strukturierten Teil** stehen.
 10. Bei Gutschriften die Angabe **„Gutschrift“**
 
 Sonderfälle: Bei Reverse Charge der Hinweis **„Steuerschuldnerschaft des Leistungsempfängers“** und bei innergemeinschaftlichen Lieferungen die **USt-IdNr. beider Parteien** (§ 14a UStG).
+
+**Kleinunternehmer (seit 2025):** Der Umsatz ist nach § 19 Abs. 1 UStG **steuerfrei**. Die Rechnung (§ 34a UStDV) muss deshalb einen Hinweis auf die **Steuerbefreiung** enthalten, der bloße Verweis „gemäß § 19 UStG“ reicht nicht mehr. Ein fester Wortlaut ist nicht vorgeschrieben. AutoFERD verwendet standardmäßig: „Umsatzsteuerbefreiter Kleinunternehmer gemäß § 19 UStG – es wird keine Umsatzsteuer berechnet“.
 
 ### 4.6 Fehler, Berichtigung und Sanktionen
 

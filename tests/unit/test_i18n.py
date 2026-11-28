@@ -63,7 +63,8 @@ class TestTr:
 class TestLanguage:
     @pytest.mark.parametrize("value,expected", [
         ("de", "de"), ("de_AT.UTF-8", "de"), ("DE-de", "de"), ("en_GB", "en"), ("fr_FR", "en"),
-        ("", "en"), (None, "en"),
+        ("", "en"), (None, "en"), ("German_Germany", "de"), ("German_Austria.1252", "de"),
+        ("de:en", "de"), ("English_United States", "en"),
     ])
     def test_normalize(self, value, expected):
         assert i18n.normalize(value) == expected
@@ -74,13 +75,14 @@ class TestLanguage:
 
     def test_detect_from_locale_variables(self, monkeypatch):
         monkeypatch.delenv("AUTOFERD_LANG", raising=False)
+        monkeypatch.delenv("LANGUAGE", raising=False)
         monkeypatch.setenv("LC_ALL", "C")
         monkeypatch.setenv("LC_MESSAGES", "")
         monkeypatch.setenv("LANG", "de_DE.UTF-8")
         assert i18n.detect_language() == "de"
 
     def test_detect_falls_back_to_system_locale(self, monkeypatch):
-        for var in ("AUTOFERD_LANG", "LC_ALL", "LC_MESSAGES", "LANG"):
+        for var in ("AUTOFERD_LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
             monkeypatch.delenv(var, raising=False)
         monkeypatch.setattr(i18n.locale, "getlocale", lambda: ("de_AT", "UTF-8"))
         assert i18n.detect_language() == "de"

@@ -432,6 +432,12 @@ class DesignForm(QWidget):
         form.addRow("", help_text)
         lay.addWidget(text_box)
 
+        self.payment_qr = QCheckBox(tr("Print GiroCode (QR code for banking apps) on SEPA "
+                                       "credit transfer invoices"))
+        self.payment_qr.setChecked(True)
+        self.payment_qr.toggled.connect(self.changed)
+        lay.addWidget(self.payment_qr)
+
         reset = QPushButton(tr("Reset design"))
         reset.clicked.connect(lambda: self.set_value(Design()))
         row2 = QHBoxLayout()
@@ -448,13 +454,15 @@ class DesignForm(QWidget):
         return Design(accent_color=self.color_edit.text().strip().upper(),
                       intro_text=self.intro.toPlainText(),
                       closing_text=self.closing.toPlainText(),
-                      footer_note=self.footer.text())
+                      footer_note=self.footer.text(),
+                      payment_qr=self.payment_qr.isChecked())
 
     def set_value(self, design: Design) -> None:
         self.color_edit.setText(design.accent_color)
         self.intro.setPlainText(design.intro_text)
         self.closing.setPlainText(design.closing_text)
         self.footer.setText(design.footer_note)
+        self.payment_qr.setChecked(design.payment_qr)
 
     def choose_color(self) -> None:
         current = QColor(self.color_edit.text()) if is_valid_color(self.color_edit.text()) \

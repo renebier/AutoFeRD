@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[semantic versioning](https://semver.org/).
+
+## [0.2.0] – 2026-11-28
+
+### Added
+- English user interface and German translation; UI language from the *Settings* menu,
+  `AUTOFERD_LANG` or the system locale; `--lang` for the command line
+- invoice language per invoice (German / English) for the PDF and default notes
+- document-level allowances and charges (BG-20 / BG-21)
+- SEPA direct debit (payment means 59) with mandate reference, creditor ID and debtor IBAN
+- early payment discount (Skonto) in the structured `#SKONTO#` syntax
+- separate delivery address (BG-13)
+- GiroCode (EPC QR code) on invoices paid by SEPA credit transfer
+- samples and compliance variants for the new features (31 variants, all valid in Mustang)
+- MIT licence, third-party notices, contributing guide, security policy, agent guide
+- English documentation: research, invoice requirement analysis, architecture, roadmap
+
+### Changed
+- all code, identifiers, comments and docstrings are in English
+- CLI commands and options in English (`template list|show|save|apply|default|delete|export|import`,
+  `--dir`, `--parts`, `--logo-width`, `--template` …); the German names still work
+- template files are `*.template.json` (format `autoferd-template`) with English part names;
+  `*.vorlage.json` files are still read and migrated on save
+- placeholders `{customer}`, `{number}`, `{amount}` …; the German placeholders still work
+- small business note mentions the tax exemption, as required since 2025
+- Austrian small businesses without a UID get a warning instead of an error
+
+### Security
+- XML parsing hardened against XXE and entity expansion; embedded XML with a DOCTYPE is rejected
+- HTML escaping of template names and descriptions in the template dialog
+- logo cache bounded and keyed by digest; decompression-bomb limit for logo images
+
+## [0.1.0] – 2026-11-27
+
+First version: ZUGFeRD 2.5 EN 16931 / XRECHNUNG invoices as PDF/A-3b, PySide6 GUI, CLI,
+validation (own rules DE/AT, XSD, Schematron), logo, templates, design, executables for
+Windows and Linux, Mustang verification in CI.

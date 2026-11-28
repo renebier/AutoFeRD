@@ -159,7 +159,8 @@ def make_zugferd_pdf(pdf_bytes: bytes, xml_bytes: bytes, *, xml_filename: str,
         ef.Subtype = Name("/text/xml")
         ef.Params = Dictionary(
             ModDate=String(_pdf_date(created)), Size=len(xml_bytes),
-            CheckSum=String(hashlib.md5(xml_bytes).digest()),
+            # MD5 is required by the PDF specification for /CheckSum (not a security use)
+            CheckSum=String(hashlib.md5(xml_bytes, usedforsecurity=False).digest()),
         )
         filespec = pdf.make_indirect(Dictionary(
             Type=Name.Filespec, F=String(xml_filename), UF=String(xml_filename),

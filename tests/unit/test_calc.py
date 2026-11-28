@@ -130,7 +130,7 @@ class TestExemptionReasons:
         inv = sample_small_business()
         inv.language = "en"
         assert compute(inv).breakdown[0].exemption_reason == (
-            "No VAT is charged: small business pursuant to section 19 UStG")
+            "VAT exempt small business pursuant to section 19 UStG – no VAT is charged")
 
     def test_default_reason_depends_on_seller_country(self):
         inv = _inv(LineItem(quantity=D("1"), unit_price=D("1"), vat_category="E"),

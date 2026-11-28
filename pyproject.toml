@@ -58,7 +58,7 @@ Homepage = "https://github.com/renebier/AutoFERD"
 Documentation = "https://github.com/renebier/AutoFERD#readme"
 Repository = "https://github.com/renebier/AutoFERD"
 Issues = "https://github.com/renebier/AutoFERD/issues"
-Changelog = "https://github.com/renebier/AutoFERD/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/renebier/AutoFERD/blob/HEAD/CHANGELOG.md"
 
 [project.scripts]
 autoferd = "autoferd.__main__:main"

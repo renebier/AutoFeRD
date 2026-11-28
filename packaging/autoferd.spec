@@ -1,12 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller-Spezifikation für AutoFERD.
+"""PyInstaller specification for AutoFERD.
 
-Erzeugt zwei eigenständige Programme (onefile):
+Builds two standalone programs (onefile):
 
-* ``AutoFERD``      – grafische Oberfläche (unter Windows ohne Konsolenfenster)
-* ``autoferd-cli``  – Kommandozeile (build / validate / sample), ohne Qt
+* ``AutoFERD``      – graphical user interface (no console window on Windows)
+* ``autoferd-cli``  – command line (build / validate / sample / template), without Qt
 
-Aufruf aus dem Projektverzeichnis::
+Run from the project directory::
 
     pyinstaller packaging/autoferd.spec --noconfirm --clean
 """
@@ -18,27 +18,28 @@ import sys
 
 from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
-ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # noqa: F821 (von PyInstaller gesetzt)
+ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # noqa: F821 (set by PyInstaller)
 
-# --- Programmsymbol (wird mit Pillow aus autoferd/branding.py erzeugt) -----------
+# --- application icon (drawn with Pillow by autoferd/branding.py) ---------------
 sys.path.insert(0, ROOT)
 from autoferd.branding import write_ico  # noqa: E402
 
 ICON = str(write_ico(os.path.join(ROOT, "build", "autoferd.ico")))
 
-# --- Datendateien --------------------------------------------------------------
-# XSD/Schematron von Factur-X 1.09 (ZUGFeRD 2.5) und die eingebetteten Schriften
+# --- data files ------------------------------------------------------------------
+# XSD/Schematron of Factur-X 1.09 (ZUGFeRD 2.5) and the embedded fonts
 datas = collect_data_files("facturx") + collect_data_files("reportlab", subdir="fonts")
-# Abhängigkeiten von factur-x: Währungstabelle, IBAN-Daten, eigene Paket-Metadaten
+# dependencies of factur-x: currency table, IBAN data, its own package metadata
 datas += collect_data_files("iso4217") + collect_data_files("stdnum")
 datas += copy_metadata("factur-x")
 
-# --- Saxon (Schematron-Prüfung) --------------------------------------------------
-# saxonche ist ein einzelnes Erweiterungsmodul mit großer nativer Bibliothek:
-#   Linux/macOS: <site-packages>/saxonche.libs/*   (per RPATH referenziert)
-#   Windows:     <site-packages>/saxonc*.dll, msvcp140-*.dll (neben der .pyd)
+# --- Saxon (Schematron validation) -----------------------------------------------
+# saxonche is a single extension module with a large native library:
+#   Linux/macOS: <site-packages>/saxonche.libs/*   (referenced via RPATH)
+#   Windows:     <site-packages>/saxonc*.dll, msvcp140-*.dll (next to the .pyd)
 binaries = []
-hiddenimports = ["PIL.ImageCms"]
+# the translation catalogues are imported dynamically by autoferd.i18n
+hiddenimports = ["PIL.ImageCms", "autoferd.locale_de"]
 _sx = importlib.util.find_spec("saxonche")
 if _sx is not None and _sx.origin:
     hiddenimports.append("saxonche")
@@ -49,7 +50,8 @@ if _sx is not None and _sx.origin:
         for lib in glob.glob(os.path.join(sx_dir, pattern)):
             binaries.append((lib, "."))
 else:
-    print("WARNUNG: saxonche nicht installiert – EXE prüft ohne Schematron.", file=sys.stderr)
+    print("WARNING: saxonche is not installed – the EXE validates without Schematron.",
+          file=sys.stderr)
 
 excludes = ["tkinter", "matplotlib", "numpy", "IPython", "pytest", "_pytest"]
 qt_unused = [

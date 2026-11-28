@@ -1,4 +1,4 @@
-"""PyInstaller-Einstieg der Kommandozeile (autoferd-cli.exe, ohne Qt)."""
+"""PyInstaller entry point of the command line (autoferd-cli.exe, without Qt)."""
 
 import sys
 

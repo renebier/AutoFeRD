@@ -432,7 +432,7 @@ class MainWindow(QMainWindow):
     def _build_items_tab(self) -> None:
         self.items = ItemsWidget()
         self.items.changed.connect(self._on_changed)
-        self.tabs.addTab(self.items, tr("4 · Lines"))
+        self.tabs.addTab(_scroll(self.items), tr("4 · Lines"))
         self._field_map["items"] = (TAB_ITEMS, self.items.table)
         self._field_map["allowances_charges"] = (TAB_ITEMS, self.items.allowances.table)
 

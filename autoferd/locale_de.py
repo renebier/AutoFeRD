@@ -33,8 +33,9 @@ GERMAN: dict[str, str] = {
     "standard/reduced rate": "Normal-/ermäßigter Satz",
     "exempt": "frei",
     "export outside the EU": "Ausfuhr",
-    "No VAT is charged: small business pursuant to section 19 UStG":
-        "Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG",
+    "VAT exempt small business pursuant to section 19 UStG – no VAT is charged":
+        "Umsatzsteuerbefreiter Kleinunternehmer gemäß § 19 UStG – es wird keine "
+        "Umsatzsteuer berechnet",
     "VAT exempt: small business pursuant to section 6(1)(27) UStG 1994":
         "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG",
     "Reverse charge: the recipient of the service is liable for VAT":
@@ -180,6 +181,9 @@ GERMAN: dict[str, str] = {
     "Mandate reference: {mandate}, creditor ID: {creditor}.":
         "Mandatsreferenz: {mandate}, Gläubiger-ID: {creditor}.",
     "Payment method: {means}": "Zahlungsart: {means}",
+    "Scan to pay": "Scannen und zahlen",
+    "Print GiroCode (QR code for banking apps) on SEPA credit transfer invoices":
+        "GiroCode (QR-Code für Banking-Apps) auf Rechnungen mit SEPA-Überweisung drucken",
     "Electronic invoice ({level})": "Elektronische Rechnung ({level})",
     # ------------------------------------------------------------------ design placeholders
     "Name of the recipient": "Name des Empfängers",
@@ -777,3 +781,5 @@ GERMAN: dict[str, str] = {
     "AutoFERD template (*.template.json *.vorlage.json *.json)":
         "AutoFERD-Vorlage (*.template.json *.vorlage.json *.json)",
 }
+
+CATALOG = GERMAN

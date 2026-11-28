@@ -223,4 +223,4 @@ def test_reason_placeholder_follows_seller_country(items):
     assert "UStG" in items.reason_edits["E"].placeholderText()
     assert "§ 6 Abs. 1 Z 27" in items.reason_edits["E"].placeholderText()
     items.set_seller_country("DE", "en")
-    assert items.reason_edits["E"].placeholderText().startswith("No VAT is charged")
+    assert items.reason_edits["E"].placeholderText().startswith("VAT exempt small business")

@@ -242,6 +242,7 @@ class ItemsWidget(QWidget):
                      (C_RATE, 60), (C_NET, 110)):
             self.table.setColumnWidth(c, w)
         self.table.itemChanged.connect(self._on_item_changed)
+        self.table.setMinimumHeight(180)
         lay.addWidget(self.table, 1)
 
         buttons = QHBoxLayout()
@@ -276,6 +277,7 @@ class ItemsWidget(QWidget):
         self.totals_label = QLabel()
         self.totals_label.setTextFormat(Qt.TextFormat.RichText)
         self.totals_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.totals_label.setMinimumHeight(self.totals_label.fontMetrics().height() * 9)
         tl = QVBoxLayout(self.totals_box)
         tl.addWidget(self.totals_label)
         bottom.addWidget(self.totals_box, 2)

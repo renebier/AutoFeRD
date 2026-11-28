@@ -79,6 +79,7 @@ class Design:
     intro_text: str = ""                 # introduction above the line table
     closing_text: str = ""               # closing text / greeting
     footer_note: str = ""                # additional footer line (e.g. managing directors)
+    payment_qr: bool = True              # GiroCode / EPC QR code for SEPA credit transfers
 
 
 @dataclass
@@ -209,6 +210,8 @@ def _decode_value(type_hint: Any, raw: Any) -> Any:
     if hint == "int":
         return int(raw)
     if hint == "bool":
+        if isinstance(raw, str):
+            return raw.strip().lower() in ("1", "true", "yes", "on")
         return bool(raw)
     return raw
 

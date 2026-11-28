@@ -56,7 +56,7 @@ VAT_CATEGORIES: dict[str, dict] = {
     "E": {"short": "VAT exempt", "label": "E – exempt (e.g. small business)",
           "rate_fixed": Decimal("0"), "needs_reason": True, "vatex": None,
           "default_reason": {
-              "*": "No VAT is charged: small business pursuant to section 19 UStG",
+              "*": "VAT exempt small business pursuant to section 19 UStG – no VAT is charged",
               "AT": "VAT exempt: small business pursuant to section 6(1)(27) UStG 1994",
           }},
     "AE": {"short": "reverse charge", "label": "AE – reverse charge (recipient liable)",
