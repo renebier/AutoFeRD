@@ -16,7 +16,7 @@ import importlib.util
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # noqa: F821 (set by PyInstaller)
 
@@ -38,8 +38,10 @@ datas += copy_metadata("factur-x")
 #   Linux/macOS: <site-packages>/saxonche.libs/*   (referenced via RPATH)
 #   Windows:     <site-packages>/saxonc*.dll, msvcp140-*.dll (next to the .pyd)
 binaries = []
-# the translation catalogues are imported dynamically by autoferd.i18n
+# imported dynamically: the translation catalogues (autoferd.i18n) and the ReportLab
+# barcode modules (its package __init__ loads code128, qr, … by name; used for the GiroCode)
 hiddenimports = ["PIL.ImageCms", "autoferd.locale_de"]
+hiddenimports += collect_submodules("reportlab.graphics.barcode")
 _sx = importlib.util.find_spec("saxonche")
 if _sx is not None and _sx.origin:
     hiddenimports.append("saxonche")
