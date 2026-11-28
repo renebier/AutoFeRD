@@ -70,3 +70,19 @@ def test_logo_variants_pdfa_valid(mustang_jar, tmp_path, factory):
     code, report = run_mustang(mustang_jar, pdf)
     assert report.find("pdf/summary").get("status") == "valid", [e.text for e in report.iter("error")]
     assert code == 0
+
+
+def test_custom_design_pdfa_valid(mustang_jar, tmp_path):
+    """Eigene Akzentfarbe, Texte und Fußzeile dürfen die PDF/A-Konformität nicht brechen."""
+    from autoferd.model import Design
+    from autoferd.samples import sample_at
+
+    inv = sample_at()
+    inv.design = Design("#C8641E", "Sehr geehrte Damen und Herren der {kunde},",
+                        "Mit freundlichen Grüßen\n{ansprechpartner}",
+                        "Geschäftsführung: Johann Huber · FN 123456 a")
+    pdf = tmp_path / "design.pdf"
+    build_to_file(inv, pdf)
+    code, report = run_mustang(mustang_jar, pdf)
+    assert report.find("summary").get("status") == "valid", [e.text for e in report.iter("error")]
+    assert code == 0

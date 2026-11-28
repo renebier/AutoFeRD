@@ -35,6 +35,7 @@ from reportlab.platypus import (
 from . import APP_NAME, __version__
 from .calc import Totals, compute, line_net
 from .codes import COUNTRIES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES, UNITS
+from .design import fill_placeholders, rgb, tint
 from .logo import LogoError, box_mm, logo_png
 from .model import Invoice
 
@@ -42,9 +43,7 @@ FONT = "AutoFERD-Sans"
 FONT_BOLD = "AutoFERD-Sans-Bold"
 FONT_ITALIC = "AutoFERD-Sans-Italic"
 
-ACCENT = colors.Color(0.13, 0.30, 0.53)
 GREY = colors.Color(0.38, 0.38, 0.38)
-LIGHT = colors.Color(0.93, 0.95, 0.98)
 
 PAGE_W, PAGE_H = A4
 LEFT = 25 * mm
@@ -127,8 +126,13 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
     _register_fonts()
     totals = totals or compute(invoice)
     buf = io.BytesIO()
+    accent_rgb = rgb(invoice.design.accent_color)
+    accent = colors.Color(*accent_rgb)
 
     styles = {
+        # Farben der Gestaltung (für Briefkopf, Tabelle und Fußzeile)
+        "accent_color": accent,
+        "light_color": colors.Color(*tint(accent_rgb, 0.92)),
         "body": ParagraphStyle("body", fontName=FONT, fontSize=9.5, leading=13),
         "small": ParagraphStyle("small", fontName=FONT, fontSize=7.5, leading=9.5,
                                 textColor=GREY),
@@ -142,7 +146,7 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
         "head_r": ParagraphStyle("head_r", fontName=FONT_BOLD, fontSize=8.5, leading=11,
                                  textColor=colors.white, alignment=TA_RIGHT),
         "title": ParagraphStyle("title", fontName=FONT_BOLD, fontSize=15, leading=19,
-                                textColor=ACCENT),
+                                textColor=accent),
         "bold": ParagraphStyle("bold", fontName=FONT_BOLD, fontSize=9.5, leading=13),
     }
 
@@ -181,6 +185,10 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
     type_label = INVOICE_TYPES.get(invoice.type_code, "Rechnung").split(" (")[0]
     story.append(_p(f"{type_label} Nr. {invoice.number}", styles["title"]))
     story.append(Spacer(1, 4 * mm))
+    intro = fill_placeholders(invoice.design.intro_text.strip(), invoice, totals.due_payable)
+    if intro:
+        story.append(_p(intro, styles["body"]))
+        story.append(Spacer(1, 4 * mm))
     if invoice.note.strip():
         story.append(_p(invoice.note.strip(), styles["body"]))
         story.append(Spacer(1, 4 * mm))
@@ -203,6 +211,10 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
         story.append(Spacer(1, 3 * mm))
 
     story.extend(_payment_block(invoice, totals, styles))
+    closing = fill_placeholders(invoice.design.closing_text.strip(), invoice, totals.due_payable)
+    if closing:
+        story.append(Spacer(1, 6 * mm))
+        story.append(_p(closing, styles["body"]))
     doc.build(story)
     return buf.getvalue()
 
@@ -247,7 +259,7 @@ def _draw_letterhead(canvas, invoice: Invoice, styles) -> None:
     # Firmenname rechts oben (bei Bedarf verkleinert, damit er das Logo nicht überdeckt)
     while name_size > 9 and pdfmetrics.stringWidth(s.name, FONT_BOLD, name_size) > name_max_width:
         name_size -= 0.5
-    canvas.setFillColor(ACCENT)
+    canvas.setFillColor(styles["accent_color"])
     canvas.setFont(FONT_BOLD, name_size)
     canvas.drawRightString(right_edge, name_y, s.name)
     canvas.setFillColor(GREY)
@@ -323,7 +335,7 @@ def _draw_footer(canvas, invoice: Invoice, styles) -> None:
         [bank.bank_name, bank.iban and f"IBAN: {fmt_iban(bank.iban)}",
          bank.bic and f"BIC: {bank.bic}"],
     ]
-    canvas.setStrokeColor(ACCENT)
+    canvas.setStrokeColor(styles["accent_color"])
     canvas.setLineWidth(0.6)
     canvas.line(LEFT, 26 * mm, PAGE_W - RIGHT, 26 * mm)
     total_w = PAGE_W - LEFT - RIGHT
@@ -336,6 +348,13 @@ def _draw_footer(canvas, invoice: Invoice, styles) -> None:
             _fit_string(canvas, x, y, line, share * total_w - 2 * mm)
             y -= 3.2 * mm
         x += share * total_w
+    note = fill_placeholders(invoice.design.footer_note.strip(), invoice)
+    if note:
+        canvas.setFillColor(GREY)
+        canvas.setFont(FONT, 6.8)
+        while note and pdfmetrics.stringWidth(note, FONT, 6.8) > total_w:
+            note = note[:-2] + "…"
+        canvas.drawCentredString(LEFT + total_w / 2, 13 * mm, note.replace("\n", " "))
     profile = PROFILES[invoice.profile]["xmp_level"]
     canvas.setFont(FONT_ITALIC, 6.5)
     canvas.drawString(LEFT, 9 * mm,
@@ -371,10 +390,10 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
     col[1] = width - fixed
     table = Table(rows, colWidths=col, repeatRows=1)
     table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), ACCENT),
+        ("BACKGROUND", (0, 0), (-1, 0), st["accent_color"]),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT]),
-        ("LINEBELOW", (0, -1), (-1, -1), 0.5, ACCENT),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, st["light_color"]]),
+        ("LINEBELOW", (0, -1), (-1, -1), 0.5, st["accent_color"]),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ("FONTNAME", (0, 0), (-1, -1), FONT),

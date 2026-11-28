@@ -56,6 +56,23 @@ class Logo:
         return bool(self.data.strip())
 
 
+DEFAULT_ACCENT = "#214D87"
+
+
+@dataclass
+class Design:
+    """Gestaltung des Sichtteils (nicht Bestandteil des XML).
+
+    Texte dürfen Platzhalter enthalten, z. B. ``{kunde}``, ``{nummer}``, ``{betrag}``
+    (siehe ``autoferd.design.PLACEHOLDERS``).
+    """
+
+    accent_color: str = DEFAULT_ACCENT   # Titel, Tabellenkopf, Linien (#RRGGBB)
+    intro_text: str = ""                 # Einleitung über der Positionstabelle
+    closing_text: str = ""               # Schlusstext / Grußformel
+    footer_note: str = ""                # zusätzliche Fußzeile (z. B. Geschäftsführung)
+
+
 @dataclass
 class LineItem:
     name: str = ""                       # BT-153
@@ -95,6 +112,7 @@ class Invoice:
     buyer: Party = field(default_factory=Party)
     bank: BankAccount = field(default_factory=BankAccount)
     logo: Logo = field(default_factory=Logo)
+    design: Design = field(default_factory=Design)
     items: list[LineItem] = field(default_factory=list)
 
     # ------------------------------------------------------------------ JSON
@@ -143,7 +161,7 @@ def _decode(cls: type, data: dict[str, Any]) -> Any:
 
 
 _NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount, "LineItem": LineItem,
-           "Logo": Logo}
+           "Logo": Logo, "Design": Design}
 
 
 def _decode_value(type_hint: Any, raw: Any) -> Any:

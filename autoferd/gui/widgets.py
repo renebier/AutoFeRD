@@ -6,9 +6,10 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDateEdit,
     QFileDialog,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -27,7 +29,8 @@ from PySide6.QtWidgets import (
 
 from .. import logo as logo_mod
 from ..codes import COUNTRIES
-from ..model import Address, BankAccount, Logo, Party
+from ..design import PLACEHOLDERS, is_valid_color
+from ..model import DEFAULT_ACCENT, Address, BankAccount, Design, Logo, Party
 
 
 def to_qdate(value: date) -> QDate:
@@ -310,3 +313,108 @@ class LogoForm(QGroupBox):
             Qt.TransformationMode.SmoothTransformation))
         w, h = logo_mod.pixel_size(png)
         self.info.setText(f"{self._filename or 'Logo'} · {w} × {h} px")
+
+
+COLOR_PRESETS = {
+    "Blau": "#214D87", "Petrol": "#00707A", "Grün": "#1B7A2F", "Rot": "#B41E2D",
+    "Orange": "#C8641E", "Violett": "#5B3A8C", "Anthrazit": "#333F48",
+}
+
+
+class DesignForm(QWidget):
+    """Gestaltung des Sichtteils: Akzentfarbe, Einleitung, Schlusstext, Fußzeile."""
+
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+
+        color_box = QGroupBox("Akzentfarbe (Titel, Tabellenkopf, Linien, Firmenname)")
+        cl = QVBoxLayout(color_box)
+        row = QHBoxLayout()
+        self.swatch = QPushButton()
+        self.swatch.setFixedSize(46, 28)
+        self.swatch.setToolTip("Farbe auswählen…")
+        self.swatch.clicked.connect(self.choose_color)
+        self.color_edit = QLineEdit(DEFAULT_ACCENT)
+        self.color_edit.setMaxLength(7)
+        self.color_edit.setFixedWidth(90)
+        self.color_edit.setPlaceholderText("#RRGGBB")
+        self.color_edit.textChanged.connect(self._on_color_text)
+        row.addWidget(self.swatch)
+        row.addWidget(self.color_edit)
+        row.addStretch(1)
+        cl.addLayout(row)
+        presets = QHBoxLayout()
+        for label, value in COLOR_PRESETS.items():
+            b = QPushButton(label)
+            b.setStyleSheet(f"color: white; background: {value}; padding: 3px 8px;")
+            b.clicked.connect(lambda _=False, v=value: self.color_edit.setText(v))
+            presets.addWidget(b)
+        presets.addStretch(1)
+        cl.addLayout(presets)
+        lay.addWidget(color_box)
+
+        text_box = QGroupBox("Texte auf der Rechnung (nur Sichtteil, nicht im XML)")
+        form = QFormLayout(text_box)
+        self.intro = QPlainTextEdit()
+        self.intro.setPlaceholderText("z. B. Sehr geehrte Damen und Herren,\nfür unsere "
+                                      "Leistungen berechnen wir Ihnen:")
+        self.intro.setMaximumHeight(80)
+        form.addRow("Einleitung", self.intro)
+        self.closing = QPlainTextEdit()
+        self.closing.setPlaceholderText("z. B. Mit freundlichen Grüßen\n{ansprechpartner}")
+        self.closing.setMaximumHeight(80)
+        form.addRow("Schlusstext", self.closing)
+        self.footer = QLineEdit()
+        self.footer.setPlaceholderText("z. B. Geschäftsführung: Erika Mustermann · "
+                                       "Amtsgericht Berlin HRB 123456")
+        form.addRow("Zusätzliche Fußzeile", self.footer)
+        entries = [f"<b>{k}</b> {v}" for k, v in PLACEHOLDERS.items()]
+        half = (len(entries) + 1) // 2
+        # feste Zeilen statt Umbruch: Qt überschätzt sonst die Höhe im Formular
+        help_text = QLabel("Platzhalter: " + " · ".join(entries[:half]) + "<br>"
+                           + " · ".join(entries[half:]))
+        help_text.setStyleSheet("color: gray")
+        form.addRow("", help_text)
+        lay.addWidget(text_box)
+
+        reset = QPushButton("Gestaltung zurücksetzen")
+        reset.clicked.connect(lambda: self.set_value(Design()))
+        row2 = QHBoxLayout()
+        row2.addWidget(reset)
+        row2.addStretch(1)
+        lay.addLayout(row2)
+
+        for w in (self.intro, self.closing):
+            w.textChanged.connect(self.changed)
+        self.footer.textChanged.connect(self.changed)
+        self._on_color_text(self.color_edit.text())
+
+    def value(self) -> Design:
+        return Design(accent_color=self.color_edit.text().strip().upper(),
+                      intro_text=self.intro.toPlainText(),
+                      closing_text=self.closing.toPlainText(),
+                      footer_note=self.footer.text())
+
+    def set_value(self, design: Design) -> None:
+        self.color_edit.setText(design.accent_color)
+        self.intro.setPlainText(design.intro_text)
+        self.closing.setPlainText(design.closing_text)
+        self.footer.setText(design.footer_note)
+
+    def choose_color(self) -> None:
+        current = QColor(self.color_edit.text()) if is_valid_color(self.color_edit.text()) \
+            else QColor(DEFAULT_ACCENT)
+        color = QColorDialog.getColor(current, self, "Akzentfarbe wählen")
+        if color.isValid():
+            self.color_edit.setText(color.name().upper())
+
+    def _on_color_text(self, text: str) -> None:
+        valid = is_valid_color(text.strip())
+        shown = text.strip() if valid else DEFAULT_ACCENT
+        self.swatch.setStyleSheet(f"background: {shown}; border: 1px solid #888;")
+        self.color_edit.setStyleSheet("" if valid else "border: 1px solid #d00; color: #d00;")
+        self.color_edit.setToolTip("" if valid else "Farbwert im Format #RRGGBB, z. B. #214D87")
+        self.changed.emit()

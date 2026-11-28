@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import tempfile
 from datetime import date, timedelta
@@ -46,10 +45,22 @@ from ..codes import COMMON_VAT_RATES, INVOICE_TYPES, PAYMENT_MEANS, PROFILES
 from ..model import Invoice, to_decimal
 from ..pdf_render import fmt_money
 from ..samples import SAMPLES
+from ..templates import (
+    DEFAULT_PARTS,
+    PARTS,
+    InvoiceTemplate,
+    TemplateError,
+    TemplateStore,
+    apply_template,
+    blank_invoice,
+    migrate_legacy,
+)
 from ..validate import ERROR, Finding, ValidationReport, validate_invoice, validate_pdf
 from .items import ItemsWidget
+from .templates_dialog import SaveTemplateDialog, TemplateManagerDialog
 from .widgets import (
     BankForm,
+    DesignForm,
     LogoForm,
     OptionalDate,
     PartyForm,
@@ -60,7 +71,8 @@ from .widgets import (
     to_qdate,
 )
 
-TAB_SELLER, TAB_BUYER, TAB_INVOICE, TAB_ITEMS, TAB_CHECK = range(5)
+TAB_SELLER, TAB_BUYER, TAB_INVOICE, TAB_ITEMS, TAB_DESIGN, TAB_CHECK = range(6)
+ALL_BUT_SETTINGS = tuple(p for p in PARTS if p != "einstellungen")
 
 
 def _scroll(widget: QWidget) -> QScrollArea:
@@ -81,9 +93,15 @@ def next_number(last: str) -> str:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings: QSettings | None = None):
+    def __init__(self, settings: QSettings | None = None,
+                 template_store: TemplateStore | None = None):
         super().__init__()
         self.settings = settings or QSettings(APP_NAME, APP_NAME)
+        self.template_store = template_store or TemplateStore()
+        legacy = self.settings.value("template", "", str)
+        if legacy:  # Absender-Vorlage aus Version 0.1 übernehmen
+            migrate_legacy(legacy, self.template_store)
+            self.settings.remove("template")
         self.path: Path | None = None
         self._saved_json: str | None = None
         self._field_map: dict[str, tuple[int, QWidget]] = {}
@@ -98,6 +116,7 @@ class MainWindow(QMainWindow):
         self._build_buyer_tab()
         self._build_invoice_tab()
         self._build_items_tab()
+        self._build_design_tab()
         self._build_check_tab()
         self._build_menu()
 
@@ -120,13 +139,16 @@ class MainWindow(QMainWindow):
         right = QVBoxLayout()
         right.addWidget(self.bank_form)
         right.addWidget(self.logo_form)
-        tpl = QGroupBox("Vorlage")
+        tpl = QGroupBox("Vorlagen")
         tl = QVBoxLayout(tpl)
-        tl.addWidget(QLabel("Absender-, Bank- und Logodaten für neue Rechnungen merken."))
-        b1 = QPushButton("Als Vorlage speichern")
-        b1.clicked.connect(self.save_template)
-        b2 = QPushButton("Vorlage laden")
-        b2.clicked.connect(self.load_template)
+        info = QLabel("Absender, Logo, Zahlungsbedingungen und Gestaltung als Vorlage "
+                      "speichern – die Standardvorlage füllt jede neue Rechnung vor.")
+        info.setWordWrap(True)
+        tl.addWidget(info)
+        b1 = QPushButton("Als Vorlage speichern…")
+        b1.clicked.connect(lambda: self.save_as_template(DEFAULT_PARTS))
+        b2 = QPushButton("Vorlagen verwalten…")
+        b2.clicked.connect(self.manage_templates)
         tl.addWidget(b1)
         tl.addWidget(b2)
         right.addWidget(tpl)
@@ -278,6 +300,25 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.items, "4 · Positionen")
         self._field_map["items"] = (TAB_ITEMS, self.items.table)
 
+    def _build_design_tab(self) -> None:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        self.design_form = DesignForm()
+        self.design_form.changed.connect(self._on_changed)
+        lay.addWidget(self.design_form, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addStretch(1)
+        row = QHBoxLayout()
+        preview = QPushButton("PDF-Vorschau")
+        preview.clicked.connect(lambda: self.preview_pdf())
+        save = QPushButton("Gestaltung als Vorlage speichern…")
+        save.clicked.connect(lambda: self.save_as_template(("gestaltung",)))
+        row.addWidget(preview)
+        row.addWidget(save)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.tabs.addTab(_scroll(page), "5 · Gestaltung")
+        self._field_map["design.accent_color"] = (TAB_DESIGN, self.design_form.color_edit)
+
     def _build_check_tab(self) -> None:
         page = QWidget()
         lay = QVBoxLayout(page)
@@ -314,7 +355,7 @@ class MainWindow(QMainWindow):
         self.create_button.clicked.connect(self.create_pdf)
         row.addWidget(self.create_button)
         lay.addLayout(row)
-        self.tabs.addTab(page, "5 · Prüfen && Export")
+        self.tabs.addTab(page, "6 · Prüfen && Export")
 
     def _build_menu(self) -> None:
         mb = self.menuBar()
@@ -333,6 +374,7 @@ class MainWindow(QMainWindow):
 
         m = mb.addMenu("&Datei")
         act(m, "Neue Rechnung", lambda: self.new_invoice(), QKeySequence.StandardKey.New, True)
+        act(m, "Neue Rechnung aus Vorlage…", self.manage_templates, "Ctrl+Shift+N")
         act(m, "Öffnen…", self.open_invoice, QKeySequence.StandardKey.Open, True)
         act(m, "Speichern", self.save_invoice, QKeySequence.StandardKey.Save, True)
         act(m, "Speichern unter…", self.save_invoice_as, QKeySequence.StandardKey.SaveAs)
@@ -350,9 +392,16 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         act(m, "Beenden", self.close, QKeySequence.StandardKey.Quit)
 
-        m = mb.addMenu("&Vorlage")
-        act(m, "Absender als Vorlage speichern", self.save_template)
-        act(m, "Absender aus Vorlage laden", self.load_template)
+        m = mb.addMenu("&Vorlagen")
+        a = act(m, "Neue Rechnung aus Vorlage…", self.manage_templates)
+        tb.insertAction(tb.actions()[1], a)  # direkt nach „Neue Rechnung“
+        a.setText("Aus Vorlage…")
+        a.setToolTip("Neue Rechnung aus Vorlage (Strg+Umschalt+N)")
+        act(m, "Aktuelle Rechnung als Vorlage speichern…",
+            lambda: self.save_as_template(ALL_BUT_SETTINGS), "Ctrl+Shift+S")
+        act(m, "Absender & Gestaltung als Vorlage speichern…",
+            lambda: self.save_as_template(DEFAULT_PARTS))
+        act(m, "Vorlagen verwalten…", self.manage_templates)
 
         m = mb.addMenu("&Hilfe")
         act(m, "Über AutoFERD", self.about)
@@ -392,6 +441,7 @@ class MainWindow(QMainWindow):
             buyer=self.buyer_form.value(),
             bank=self.bank_form.value(),
             logo=self.logo_form.value(),
+            design=self.design_form.value(),
             items=self.items.items(strict=strict),
         )
 
@@ -428,6 +478,7 @@ class MainWindow(QMainWindow):
             self.buyer_form.set_value(inv.buyer)
             self.bank_form.set_value(inv.bank)
             self.logo_form.set_value(inv.logo)
+            self.design_form.set_value(inv.design)
             self._on_seller_country()
             self.items.set_items(inv.items)
             self.items.set_reasons(inv.exemption_reasons)
@@ -501,24 +552,22 @@ class MainWindow(QMainWindow):
     def new_invoice(self, confirm: bool = True) -> None:
         if confirm and not self._confirm_discard():
             return
-        today = date.today()
-        inv = Invoice(issue_date=today, delivery_date=today, due_date=today + timedelta(days=14),
-                      payment_terms="Zahlbar innerhalb von 14 Tagen ohne Abzug.")
-        template = self._read_template()
-        if template:
-            inv.seller = template["seller"]
-            inv.bank = template["bank"]
-            inv.logo = template["logo"]
-            inv.payment_terms = template.get("payment_terms") or inv.payment_terms
-            inv.payment_means = template.get("payment_means") or inv.payment_means
+        template = self.template_store.default_template()
+        inv = blank_invoice()
+        if template is not None:
+            inv = apply_template(template, inv)
+        self._start_invoice(inv)
+        self.tabs.setCurrentIndex(TAB_SELLER if template is None else TAB_BUYER)
+
+    def _start_invoice(self, inv: Invoice) -> None:
+        """Zeigt eine neue (ungespeicherte) Rechnung mit nächster Rechnungsnummer an."""
         last = self.settings.value("last_number", "", str)
-        inv.number = next_number(last) if last else f"RE-{today.year}-0001"
+        inv.number = next_number(last) if last else f"RE-{inv.issue_date.year}-0001"
         self.path = None
         self.populate(inv)
         if not inv.items:
             self.items.add_row()
         self._mark_saved()
-        self.tabs.setCurrentIndex(TAB_SELLER if not template else TAB_BUYER)
 
     def load_sample(self, name: str) -> None:
         if not self._confirm_discard():
@@ -579,38 +628,53 @@ class MainWindow(QMainWindow):
             self._saved_json = None
         self._update_title(inv)
 
-    # =========================================================== Vorlage
-    def _read_template(self) -> dict | None:
-        raw = self.settings.value("template", "", str)
-        if not raw:
+    # =========================================================== Vorlagen
+    def save_as_template(self, parts=DEFAULT_PARTS) -> InvoiceTemplate | None:
+        inv = self._collect_or_warn()
+        if inv is None:
             return None
-        try:
-            data = json.loads(raw)
-            tmp = Invoice.from_dict({"seller": data["seller"], "bank": data["bank"],
-                                     "logo": data.get("logo") or {}})
-            return {"seller": tmp.seller, "bank": tmp.bank, "logo": tmp.logo,
-                    "payment_terms": data.get("payment_terms", ""),
-                    "payment_means": data.get("payment_means", "")}
-        except Exception:  # noqa: BLE001
-            return None
+        dlg = SaveTemplateDialog(self, self.template_store, inv, parts=parts)
+        dlg.exec()
+        if dlg.saved is not None:
+            self.statusBar().showMessage(f"Vorlage „{dlg.saved.name}“ gespeichert.", 5000)
+        return dlg.saved
 
-    def save_template(self) -> None:
-        inv = self.collect(strict=False)
-        data = Invoice(seller=inv.seller, bank=inv.bank, logo=inv.logo).to_dict()
-        payload = {"seller": data["seller"], "bank": data["bank"], "logo": data["logo"],
-                   "payment_terms": inv.payment_terms, "payment_means": inv.payment_means}
-        self.settings.setValue("template", json.dumps(payload, ensure_ascii=False))
-        self.statusBar().showMessage("Absenderdaten als Vorlage gespeichert.", 4000)
-
-    def load_template(self) -> None:
-        tpl = self._read_template()
-        if not tpl:
-            QMessageBox.information(self, APP_NAME, "Es ist noch keine Vorlage gespeichert.")
+    def manage_templates(self) -> None:
+        dlg = TemplateManagerDialog(self, self.template_store)
+        dlg.exec()
+        if dlg.result_action is None:
             return
-        self.seller_form.set_value(tpl["seller"])
-        self.bank_form.set_value(tpl["bank"])
-        self.logo_form.set_value(tpl["logo"])
-        self._on_seller_country()
+        mode, name = dlg.result_action
+        if mode == "new":
+            self.new_from_template(name)
+        else:
+            self.apply_template_to_current(name)
+
+    def _load_template_or_warn(self, name: str) -> InvoiceTemplate | None:
+        try:
+            return self.template_store.load(name)
+        except TemplateError as exc:
+            QMessageBox.warning(self, APP_NAME, str(exc))
+            return None
+
+    def new_from_template(self, name: str) -> bool:
+        template = self._load_template_or_warn(name)
+        if template is None or not self._confirm_discard():
+            return False
+        self._start_invoice(apply_template(template, blank_invoice()))
+        self.tabs.setCurrentIndex(TAB_BUYER if "empfaenger" not in template.parts
+                                  else TAB_ITEMS)
+        self.statusBar().showMessage(f"Neue Rechnung aus Vorlage „{template.name}“.", 5000)
+        return True
+
+    def apply_template_to_current(self, name: str) -> bool:
+        template = self._load_template_or_warn(name)
+        if template is None:
+            return False
+        self.populate(apply_template(template, self.collect(strict=False)))
+        self.statusBar().showMessage(
+            f"Vorlage „{template.name}“ übernommen: {template.summary()}.", 6000)
+        return True
 
     # =========================================================== Prüfung & Export
     def _collect_or_warn(self) -> Invoice | None:

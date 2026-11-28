@@ -39,8 +39,18 @@ Mit AutoFERD trägt man Rechnungsdaten in ein Formular ein. Das Programm erzeugt
 - **Eigenes Firmenlogo** im Briefkopf (oben links oder rechts, Breite einstellbar).
   - Unterstützt werden PNG, JPEG, GIF, BMP, WebP und TIFF.
   - Transparenz, CMYK und 16-Bit-Bilder werden automatisch PDF/A-tauglich umgewandelt (mit veraPDF geprüft).
-  - Das Logo wird in der Rechnungsdatei und in der Absender-Vorlage gespeichert. Die **PDF-Vorschau** zeigt die Platzierung sofort.
-- Rechnungen als **JSON** speichern und laden, **Absenderdaten als Vorlage** speichern, automatische Vorschläge für Rechnungsnummern, **Beispielrechnungen** (DE, AT, Reverse Charge, Kleinunternehmer, XRechnung).
+  - Das Logo wird in der Rechnungsdatei und in Vorlagen gespeichert. Die **PDF-Vorschau** zeigt die Platzierung sofort.
+- **Vorlagen bauen:** Eine Rechnung oder Teile davon als benannte Vorlage speichern und daraus mit einem Klick neue Rechnungen erzeugen. Sechs Bausteine stehen zur Wahl:
+  - Absender mit Bankverbindung und Logo
+  - Empfänger
+  - Positionen
+  - Zahlungsbedingungen mit Zahlungsziel in Tagen
+  - Gestaltung
+  - Einstellungen
+
+  Eine **Standardvorlage** füllt jede neue Rechnung vor. Vorlagen lassen sich umbenennen, löschen und als Datei **exportieren oder importieren**, etwa für Kollegen.
+- **Gestaltung:** Akzentfarbe (mit Farbvorschlägen), Einleitungs- und Schlusstext sowie eine zusätzliche Fußzeile. Platzhalter wie `{kunde}`, `{nummer}`, `{betrag}` und `{ansprechpartner}` werden automatisch ersetzt. Das betrifft nur den Sichtteil, das XML bleibt unverändert.
+- Rechnungen als **JSON** speichern und laden, automatische Vorschläge für Rechnungsnummern, **Beispielrechnungen** (DE, AT, Reverse Charge, Kleinunternehmer, XRechnung).
 - **Kommandozeile** für Automatisierung (`build`, `validate`, `sample`).
 
 ## Fertiges Programm herunterladen (Windows-EXE)
@@ -79,11 +89,21 @@ autoferd            # oder: python -m autoferd
 
 **Ablauf in der Oberfläche:**
 
-1. **Rechnungssteller:** Eigene Firmen- und Bankdaten eintragen, bei Bedarf *„Logo wählen…“*, Position und Breite festlegen. Danach einmalig *„Als Vorlage speichern“*. Das Logo ist dann bei jeder neuen Rechnung dabei.
+1. **Rechnungssteller:** Eigene Firmen- und Bankdaten eintragen, bei Bedarf *„Logo wählen…“*, Position und Breite festlegen. Danach einmalig *„Als Vorlage speichern…“* mit „Als Standard verwenden“. Absender, Logo, Zahlungsbedingungen und Gestaltung sind dann bei jeder neuen Rechnung dabei.
 2. **Empfänger:** Kundendaten. Für Behörden die *Leitweg-ID* eintragen.
 3. **Rechnung:** Nummer, Datum, Leistungsdatum oder -zeitraum, Fälligkeit, Zahlungsbedingungen, Profil.
 4. **Positionen:** Bezeichnung, Menge, Einheit, Einzelpreis, USt-Kategorie und Satz. Die Summen erscheinen live.
-5. **Prüfen & Export:** *Prüfen* (F5), dann *ZUGFeRD-PDF erstellen…* (Strg+E). Bei Fehlern wird nicht exportiert.
+5. **Gestaltung** (optional): Akzentfarbe, Einleitung, Schlusstext, Fußzeile. *PDF-Vorschau* (Strg+P) zeigt das Ergebnis.
+6. **Prüfen & Export:** *Prüfen* (F5), dann *ZUGFeRD-PDF erstellen…* (Strg+E). Bei Fehlern wird nicht exportiert.
+
+**Wiederkehrende Rechnungen, z. B. monatliche Wartung beim Stammkunden:**
+1. Rechnung einmal vollständig ausfüllen.
+2. *Vorlagen → Aktuelle Rechnung als Vorlage speichern…* (Strg+Umschalt+S) wählen und die Bausteine Absender, Empfänger, Positionen und Zahlung anhaken.
+3. Ab dann *Aus Vorlage…* (Strg+Umschalt+N) → *Neue Rechnung daraus*. Nummer, Datum und Fälligkeit werden neu gesetzt.
+
+| Gestaltung | Vorlagen verwalten |
+|---|---|
+| ![Gestaltung](docs/img/gui-gestaltung.png) | ![Vorlagen](docs/img/gui-vorlagen.png) |
 
 Zum Ausprobieren: **Datei → Beispielrechnung laden**.
 
@@ -100,6 +120,23 @@ autoferd build rechnung.json -o rechnung.pdf [--xml rechnung.xml]
 autoferd build rechnung.json --logo firmenlogo.png --logo-position left --logo-breite 40
 autoferd validate rechnung.pdf           # ZUGFeRD-PDF prüfen (oder eine .json)
 ```
+
+Vorlagen auf der Kommandozeile:
+
+```bash
+autoferd vorlage liste
+autoferd vorlage speichern rechnung.json "Wartung Müller" --teile absender,empfaenger,positionen,zahlung --standard
+autoferd vorlage anwenden "Wartung Müller" -o neue-rechnung.json --nummer RE-2027-0001
+autoferd build rechnung.json --vorlage "Corporate Design"   # Bausteine vor dem Erzeugen übernehmen
+autoferd vorlage export "Wartung Müller" -o wartung.vorlage.json   # bzw. import, loeschen, standard, zeigen
+```
+
+Gespeichert werden Vorlagen als `*.vorlage.json` im Benutzerordner:
+- Windows: `%APPDATA%\AutoFERD\Vorlagen`
+- macOS: `~/Library/Application Support/AutoFERD/Vorlagen`
+- Linux: `~/.config/autoferd/vorlagen`
+
+Mit `--ordner` oder der Umgebungsvariablen `AUTOFERD_VORLAGEN` lässt sich ein anderer Ordner wählen, z. B. ein Teamlaufwerk.
 
 Exit-Codes: `0` = in Ordnung, `1` = Prüfung mit Fehlern, `2` = Erstellung wegen Fehlern abgebrochen.
 
@@ -152,6 +189,8 @@ autoferd/
 ├── cii.py          XML-Erzeugung (CII D16B)
 ├── pdf_render.py   Sichtteil (ReportLab)
 ├── logo.py         Logo-Import und PDF/A-Normalisierung (Pillow)
+├── design.py       Gestaltung: Farben, Platzhalter
+├── templates.py    Rechnungsvorlagen: Bausteine, Ablage, Import/Export
 ├── pdfa.py         PDF/A-3 + Einbettung (pikepdf)
 ├── validate.py     Pflichtangaben, XSD, Schematron, PDF-Prüfung
 ├── builder.py      Gesamtablauf
@@ -178,7 +217,7 @@ ruff check .                   # Lint
 MUSTANG_JAR=/pfad/Mustang-CLI-2.26.0.jar pytest -m mustang   # externe Prüfung (Java nötig)
 ```
 
-Die Suite umfasst rund 400 Tests bei etwa 94 % Zweigabdeckung. Dazu gehören tabellengesteuerte Tests für jede Prüfregel, Logo-Tests für alle Bildformate und Farbmodelle, Strukturtests des XML per XPath, viele XSD-Varianten optionaler Felder, PDF/A-Metadaten, Textinhalt des Sichtteils und GUI-Bedienabläufe.
+Die Suite umfasst rund 480 Tests bei etwa 94 % Zweigabdeckung. Dazu gehören tabellengesteuerte Tests für jede Prüfregel, Vorlagen- und Gestaltungstests, Logo-Tests für alle Bildformate und Farbmodelle, Strukturtests des XML per XPath, viele XSD-Varianten optionaler Felder, PDF/A-Metadaten, Textinhalt des Sichtteils und GUI-Bedienabläufe.
 
 ### GitHub Actions
 

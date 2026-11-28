@@ -72,9 +72,13 @@ def test_choose_file_invalid_warns(form, tmp_path, monkeypatch):
 
 
 def test_window_collects_logo_and_template(window):
+    from autoferd.templates import create_template
+
     window.populate(sample_at())
     assert window.collect().logo == sample_at().logo
-    window.save_template()
+    store = window.template_store
+    store.save(create_template(window.collect(), "Alpen", ["absender"]))
+    store.set_default("Alpen")
     window.populate(sample_small_business())
     assert not window.collect().logo.present
     window.new_invoice(confirm=False)

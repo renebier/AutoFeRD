@@ -65,7 +65,10 @@ def selftest(output: str | Path, *, shutdown_app: bool = False) -> int:
         app = QApplication.instance() or QApplication([sys.argv[0]])
         with tempfile.TemporaryDirectory() as tmp:
             settings = QSettings(str(Path(tmp) / "selftest.ini"), QSettings.Format.IniFormat)
-            window = MainWindow(settings=settings)
+            from ..templates import TemplateStore
+
+            window = MainWindow(settings=settings,
+                                template_store=TemplateStore(Path(tmp) / "vorlagen"))
             window._saved_json = None
             window.populate(sample_de())
             invoice = window.collect()

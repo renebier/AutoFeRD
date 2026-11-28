@@ -34,6 +34,14 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.gui)
 
 
+# ------------------------------------------------------------------ Isolation
+
+@pytest.fixture(autouse=True)
+def _isolated_template_dir(tmp_path, monkeypatch):
+    """Tests dürfen nie echte Benutzervorlagen lesen oder schreiben."""
+    monkeypatch.setenv("AUTOFERD_VORLAGEN", str(tmp_path / "vorlagen"))
+
+
 # ------------------------------------------------------------------ Rechnungen
 
 @pytest.fixture
@@ -120,9 +128,10 @@ def window(qapp, tmp_path):
     from PySide6.QtCore import QSettings
 
     from autoferd.gui.main_window import MainWindow
+    from autoferd.templates import TemplateStore
 
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
-    win = MainWindow(settings=settings)
+    win = MainWindow(settings=settings, template_store=TemplateStore(tmp_path / "vorlagen"))
     win._saved_json = None
     yield win
     win._saved_json = None

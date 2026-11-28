@@ -45,7 +45,7 @@ Hauptfenster mit Registerkarten:
 4. **Positionen:** Tabelle mit Bezeichnung, Menge, Einheit, Einzelpreis netto, USt-Kategorie und Satz. Der Nettobetrag wird berechnet. Positionen lassen sich hinzufügen, löschen und verschieben. Bei Befreiung oder Reverse Charge gibt es ein Feld für den Befreiungsgrund.
 5. **Prüfen & Export:** Prüfergebnis als Liste (Fehler und Warnungen), Buttons „Prüfen“, „ZUGFeRD-PDF erstellen“ und „XML exportieren“.
 
-Unten werden Netto, USt und Brutto live angezeigt. Das Menü enthält Neu, Öffnen, Speichern (JSON), Absender als Vorlage speichern und Beispielrechnung laden.
+Unten werden Netto, USt und Brutto live angezeigt. Das Menü enthält Neu, Öffnen, Speichern (JSON), Vorlagen (speichern, anwenden, verwalten) und Beispielrechnung laden. Eine sechste Registerkarte „Gestaltung“ steuert Farbe und Texte.
 
 ## Phasen
 
@@ -58,7 +58,7 @@ Unten werden Netto, USt und Brutto live angezeigt. Das Menü enthält Neu, Öffn
 - [x] Prüfung: Pflichtfelder (DE und AT, z. B. UID des Empfängers über 10.000 €), XSD, EN-16931-Schematron
 - [x] GUI mit allen Registerkarten, JSON speichern und laden, Absender-Vorlage
 - [x] CLI: `autoferd build rechnung.json -o rechnung.pdf`, `autoferd validate datei.pdf`
-- [x] Test-Suite (rund 400 Tests: unit, gui, integration; etwa 94 % Abdeckung)
+- [x] Test-Suite (rund 480 Tests: unit, gui, integration; etwa 94 % Abdeckung)
 - [x] Gegenprüfung mit dem externen Validator **Mustang 2.26.0**: PDF/A-3b über veraPDF konform, XML und Schematron (inkl. XRechnung/BR-DE) gültig
 - [x] GitHub Actions: CI (Lint, Tests auf Linux/Windows/macOS, Mustang) und EXE-Build (PyInstaller, getestete Artefakte, Release bei Tags)
 
@@ -67,6 +67,7 @@ Unten werden Netto, USt und Brutto live angezeigt. Das Menü enthält Neu, Öffn
 - Gutschrift und Korrekturrechnung mit Bezug auf die Vorrechnung (BT-25)
 - Profil **EXTENDED**, Unterpositionen (ZUGFeRD 2.4+)
 - [x] Eigenes Firmenlogo im Briefkopf (links/rechts, Breite, PDF/A-taugliche Umwandlung, Vorlage, CLI `--logo`)
+- [x] Rechnungsvorlagen (Bausteine, Standardvorlage, Import/Export, CLI) und Gestaltung (Akzentfarbe, Einleitung, Schlusstext, Fußzeile, Platzhalter)
 - Kunden- und Artikelstamm (automatische Rechnungsnummern-Vorschläge sind vorhanden)
 - Rechnungsbegründende Anlagen (BG-24)
 - Import bestehender ZUGFeRD- und XRechnung-Dateien

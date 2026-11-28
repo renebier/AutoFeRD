@@ -164,3 +164,84 @@ class TestCliLogo:
         assert cli(["sample", "0", "-o", str(js)]) == 0
         assert cli(["build", str(js), "--logo", str(bad)]) == 2
         assert "Logo:" in capsys.readouterr().err
+
+
+class TestCliTemplates:
+    def run(self, *args):
+        return cli(["vorlage", *args])
+
+    def test_full_cycle(self, tmp_path, capsys):
+        folder = str(tmp_path / "v")
+        js = tmp_path / "at.json"
+        assert cli(["sample", "1", "-o", str(js)]) == 0
+        assert self.run("liste", "--ordner", folder) == 0
+        assert "Keine Vorlagen" in capsys.readouterr().out
+        assert self.run("speichern", str(js), "Alpen", "--teile",
+                        "absender,empfaenger,positionen,zahlung", "--beschreibung", "Monatlich",
+                        "--standard", "--ordner", folder) == 0
+        assert self.run("liste", "--ordner", folder) == 0
+        assert "★ Alpen" in capsys.readouterr().out
+        assert self.run("zeigen", "Alpen", "--ordner", folder) == 0
+        out = capsys.readouterr().out
+        assert "Monatlich" in out and "30 Tage" in out and "Standard:     ja" in out
+
+        neu = tmp_path / "neu.json"
+        assert self.run("anwenden", "Alpen", "-o", str(neu), "--nummer", "N-1",
+                        "--ordner", folder) == 0
+        from autoferd.model import Invoice
+
+        inv = Invoice.load(neu)
+        assert inv.number == "N-1" and inv.buyer == sample_at().buyer
+        assert cli(["build", str(neu), "-o", str(tmp_path / "neu.pdf")]) == 0
+
+        exp = tmp_path / "alpen.vorlage.json"
+        assert self.run("export", "Alpen", "-o", str(exp), "--ordner", folder) == 0
+        assert self.run("standard", "--aus", "--ordner", folder) == 0
+        assert self.run("standard", "--ordner", folder) == 0
+        assert "Keine Standardvorlage" in capsys.readouterr().out
+        assert self.run("standard", "Alpen", "--ordner", folder) == 0
+        assert self.run("loeschen", "Alpen", "--ordner", folder) == 0
+        assert self.run("import", str(exp), "--ordner", folder) == 0
+        assert self.run("import", str(exp), "--ordner", folder) == 2  # existiert
+        assert self.run("import", str(exp), "--ersetzen", "--ordner", folder) == 0
+
+    def test_apply_onto_existing_invoice(self, tmp_path):
+        folder = str(tmp_path / "v")
+        de, at = tmp_path / "de.json", tmp_path / "at.json"
+        cli(["sample", "0", "-o", str(de)])
+        cli(["sample", "1", "-o", str(at)])
+        assert self.run("speichern", str(at), "Logo AT", "--teile", "absender",
+                        "--ordner", folder) == 0
+        out = tmp_path / "out.json"
+        assert self.run("anwenden", "Logo AT", "-o", str(out), "--rechnung", str(de),
+                        "--ordner", folder) == 0
+        from autoferd.model import Invoice
+
+        got = Invoice.load(out)
+        assert got.seller == sample_at().seller and got.number == "RE-2026-0001"
+
+    def test_errors(self, tmp_path, capsys):
+        folder = str(tmp_path / "v")
+        js = tmp_path / "r.json"
+        cli(["sample", "0", "-o", str(js)])
+        assert self.run("zeigen", "fehlt", "--ordner", folder) == 2
+        assert "nicht gefunden" in capsys.readouterr().err
+        assert self.run("speichern", str(js), "X", "--teile", "absender,quatsch",
+                        "--ordner", folder) == 2
+        assert "Unbekannte Bausteine" in capsys.readouterr().err
+        assert self.run("speichern", str(js), "   ", "--ordner", folder) == 2
+        assert self.run("speichern", str(tmp_path / "fehlt.json"), "X", "--ordner", folder) == 2
+
+    def test_build_with_template(self, tmp_path, monkeypatch):
+        import pikepdf
+
+        monkeypatch.setenv("AUTOFERD_VORLAGEN", str(tmp_path / "v"))
+        at, de = tmp_path / "at.json", tmp_path / "de.json"
+        cli(["sample", "1", "-o", str(at)])
+        cli(["sample", "3", "-o", str(de)])  # Kleinunternehmer ohne Logo
+        assert self.run("speichern", str(at), "Gestaltung", "--teile", "gestaltung,absender") == 0
+        pdf = tmp_path / "x.pdf"
+        assert cli(["build", str(de), "-o", str(pdf), "--vorlage", "Gestaltung"]) == 0
+        with pikepdf.open(pdf) as doc:  # Logo aus der Vorlage ist jetzt enthalten
+            assert len(doc.pages[0].Resources.XObject) == 1
+        assert cli(["build", str(de), "--vorlage", "fehlt"]) == 2

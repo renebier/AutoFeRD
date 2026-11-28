@@ -85,29 +85,15 @@ def test_number_continues_after_export(window):
     assert window.number.text() == "RE-2026-0042"
 
 
-def test_template_save_and_load(window):
-    window.populate(sample_at())
-    window.save_template()
-    window.new_invoice(confirm=False)
-    assert window.seller_form.value() == sample_at().seller
-    assert window.bank_form.value() == sample_at().bank
-    window.seller_form.fields["name"].setText("Überschrieben")
-    window.load_template()
-    assert window.seller_form.value().name == "Alpen Consulting GmbH"
-
-
-def test_broken_template_ignored(window):
-    window.settings.setValue("template", "{kein json")
-    assert window._read_template() is None
-
-
 def test_run_check_ok(window):
     window.populate(sample_xrechnung())
     report = window.run_check()
     assert report is not None and not report.has_errors
     assert window.check_summary.text().startswith("✔")
     assert "XRECHNUNG" in window.check_summary.text()
-    assert window.tabs.currentIndex() == 4
+    from autoferd.gui.main_window import TAB_CHECK
+
+    assert window.tabs.currentIndex() == TAB_CHECK
 
 
 def test_run_check_errors_and_navigation(window):

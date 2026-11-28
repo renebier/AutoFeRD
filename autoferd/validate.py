@@ -21,6 +21,7 @@ from .codes import (
     UNITS,
     VAT_CATEGORIES,
 )
+from .design import is_valid_color
 from .logo import POSITIONS as LOGO_POSITIONS
 from .logo import LogoError, logo_png
 from .model import Invoice, Party
@@ -237,6 +238,11 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
         if inv.logo.position not in LOGO_POSITIONS:
             warn("AF-51", f"Unbekannte Logo-Position „{inv.logo.position}“ – das Logo wird "
                  "rechts platziert.", "logo")
+
+    # Gestaltung (nur Sichtteil)
+    if not is_valid_color(inv.design.accent_color):
+        warn("AF-60", f"Akzentfarbe „{inv.design.accent_color}“ ist kein Farbwert im Format "
+             "#RRGGBB – es wird die Standardfarbe verwendet.", "design.accent_color")
 
     # XRechnung (BR-DE-Regeln der KoSIT)
     if xr:
