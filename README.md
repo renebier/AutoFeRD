@@ -19,7 +19,7 @@ public authorities, and as a **Factur-X** invoice in France and the rest of the 
 
 - ✅ **ZUGFeRD 2.5.2 = Factur-X 1.09.2**, profiles **EN 16931** and **XRECHNUNG 3.0**
 - ✅ **validated before export**: mandatory fields (Germany, Austria, XRechnung), XSD and EN 16931 Schematron
-- ✅ **PDF/A-3b** verified with veraPDF; XML verified with the KoSIT rules – 0 errors, 0 warnings across 31 test invoices
+- ✅ **PDF/A-3b** verified with veraPDF; XML verified with the KoSIT rules – 0 errors, 0 warnings across 35 test invoices
 - ✅ runs **offline** on Windows, macOS and Linux – no account, no cloud, your data stays on your computer
 - ✅ English and German user interface, invoices in English or German
 - ✅ [MIT licence](LICENSE) – free for private and commercial use
@@ -44,7 +44,8 @@ public authorities, and as a **Factur-X** invoice in France and the rest of the 
 - profiles **EN 16931** (B2B standard, embedded `factur-x.xml`) and **XRECHNUNG 3.0** (German public sector, Leitweg-ID, embedded `xrechnung.xml`)
 - invoice types: invoice (380), partial invoice (326), corrected invoice (384), credit note (381) with reference to the original invoice
 - all VAT categories: **S** standard/reduced rate, **Z** zero rated, **E** exempt (e.g. small business under section 19 UStG), **AE** reverse charge, **K** intra-community supply, **G** export, **O** not subject to VAT – with the required exemption notes and VATEX codes
-- **document-level allowances and charges** (discounts, shipping, packaging) with correct VAT breakdown
+- **allowances and charges per line** (e.g. "10 % volume discount", percentage or fixed amount) and **on document level** (discounts, shipping, packaging) with correct VAT breakdown
+- **default VAT rate** (e.g. 7 % for books) for new lines, applicable to all lines with one click and saved in templates
 - payment means: SEPA credit transfer with **GiroCode** (EPC QR code), **SEPA direct debit** with mandate reference and creditor ID, cash, card
 - **early payment discount (Skonto)** in the structured XRechnung syntax `#SKONTO#`
 - delivery date or service period, separate **delivery address**, purchase order, contract and buyer reference, prepaid amounts
@@ -110,7 +111,7 @@ autoferd            # or: python -m autoferd
 1. **Seller** – your company and bank details, optionally a logo. Then *Save as template…* with *Use as default* once: seller, logo, payment terms and design are pre-filled for every new invoice.
 2. **Buyer** – customer details; the *Leitweg-ID* for German authorities; SEPA mandate or a different delivery address if needed.
 3. **Invoice** – number, dates, profile, invoice language, payment terms, early payment discount.
-4. **Lines** – name, quantity, unit, price, VAT category and rate; document-level allowances and charges. Totals update live.
+4. **Lines** – default VAT rate, then name, quantity, unit, price, VAT category and rate; per-line allowances/charges (column *Allowance/charge*) and document-level allowances and charges. Totals update live.
 5. **Design** (optional) – accent colour, texts, footer, GiroCode. *PDF preview* (Ctrl+P) shows the result.
 6. **Check & export** – *Check* (F5), then *Create ZUGFeRD PDF…* (Ctrl+E). Invoices with errors are not exported.
 
@@ -152,11 +153,11 @@ Exit codes: `0` OK, `1` validation found errors, `2` build aborted because of er
 | attachment | `/EmbeddedFiles` and `/AF`, file specification with `/AFRelationship /Alternative`, MIME type `text/xml` |
 | visual part = XML | the PDF is rendered from the same data; the test suite checks amounts, VAT statement, notes and lines against the XML |
 
-**Independent verification:** a compliance catalogue of **31 invoice variants** ([`tests/variants.py`](tests/variants.py)) – all VAT categories, credit notes, corrections, partial invoices, service periods, rounding edge cases, multi-page invoices, allowances and charges, direct debit, early payment discount, English invoices, Austria and XRechnung – is checked on every push with **[Mustang](https://www.mustangproject.org/) 2.26.0**: PDF/A-3b via **veraPDF**, XML and Schematron including the **KoSIT XRechnung rules**. Result: **all valid, 0 errors, 0 warnings**. A counter-check proves the validation works: an XRechnung without Leitweg-ID is rejected with BR-DE-15.
+**Independent verification:** a compliance catalogue of **35 invoice variants** ([`tests/variants.py`](tests/variants.py)) – all VAT categories, credit notes, corrections, partial invoices, service periods, rounding edge cases, multi-page invoices, allowances and charges per line and per document, direct debit, early payment discount, English invoices, Austria and XRechnung – is checked on every push with **[Mustang](https://www.mustangproject.org/) 2.26.0**: PDF/A-3b via **veraPDF**, XML and Schematron including the **KoSIT XRechnung rules**. Result: **all valid, 0 errors, 0 warnings**. A counter-check proves the validation works: an XRechnung without Leitweg-ID is rejected with BR-DE-15.
 
 ## Limitations
 
-- currency **EUR** only; no line-level allowances/charges yet
+- currency **EUR** only
 - profiles EN 16931 and XRECHNUNG, not yet BASIC or EXTENDED
 - invoices to the **Austrian federal government** (e-rechnung.gv.at) need ebInterface or Peppol UBL – an export is on the [roadmap](docs/ROADMAP.md)
 - AutoFERD creates and validates invoices; sending, archiving (GoBD) and accounting are up to you

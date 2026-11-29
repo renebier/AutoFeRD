@@ -83,6 +83,20 @@ class Design:
 
 
 @dataclass
+class LineAllowanceCharge:
+    """Allowance (e.g. discount) or charge on a single invoice line, BG-27 / BG-28.
+
+    With ``percent`` set, the amount is ``percent`` of the line's quantity × unit price;
+    otherwise ``amount`` is used.
+    """
+
+    is_charge: bool = False              # False = allowance (BG-27), True = charge (BG-28)
+    percent: Decimal = Decimal("0")      # BT-138 / BT-143
+    amount: Decimal = Decimal("0")       # BT-136 / BT-141 (used if no percentage is set)
+    reason: str = ""                     # BT-139 / BT-144
+
+
+@dataclass
 class LineItem:
     name: str = ""                       # BT-153
     description: str = ""                # BT-154
@@ -92,6 +106,7 @@ class LineItem:
     vat_category: str = "S"              # BT-151
     vat_rate: Decimal = Decimal("19")    # BT-152
     item_id: str = ""                    # BT-155 (seller's item number)
+    allowances_charges: list[LineAllowanceCharge] = field(default_factory=list)
 
 
 @dataclass
@@ -109,6 +124,8 @@ class AllowanceCharge:
 class Invoice:
     profile: str = DEFAULT_PROFILE
     language: str = "de"                   # language of the visual invoice and free texts
+    # default VAT rate for new lines (None = usual standard rate of the seller's country)
+    default_vat_rate: Decimal | None = None
     number: str = ""                       # BT-1
     type_code: str = "380"                 # BT-3
     issue_date: date = field(default_factory=date.today)   # BT-2
@@ -189,8 +206,9 @@ def _decode(cls: type, data: dict[str, Any]) -> Any:
 
 _NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount,
            "LineItem": LineItem, "Logo": Logo, "Design": Design,
-           "AllowanceCharge": AllowanceCharge}
-_LISTS = {"list[LineItem]": LineItem, "list[AllowanceCharge]": AllowanceCharge}
+           "AllowanceCharge": AllowanceCharge, "LineAllowanceCharge": LineAllowanceCharge}
+_LISTS = {"list[LineItem]": LineItem, "list[AllowanceCharge]": AllowanceCharge,
+          "list[LineAllowanceCharge]": LineAllowanceCharge}
 
 
 def _decode_value(type_hint: Any, raw: Any) -> Any:

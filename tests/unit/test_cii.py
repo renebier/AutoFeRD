@@ -8,7 +8,7 @@ from lxml import etree
 
 from autoferd.cii import NS, _number, build_xml, cash_discount_line, payment_terms_text
 from autoferd.codes import BUSINESS_PROCESS_PEPPOL, PROFILES
-from autoferd.model import Address, AllowanceCharge, LineItem, Party
+from autoferd.model import Address, AllowanceCharge, LineAllowanceCharge, LineItem, Party
 from autoferd.samples import (
     sample_direct_debit,
     sample_en,
@@ -399,3 +399,25 @@ class TestLanguage:
         tax = parse(sample_en()).find(f"{SETTLEMENT}/ram:ApplicableTradeTax", NS)
         assert text(tax, "ram:ExemptionReason") == (
             "Reverse charge: the recipient of the service is liable for VAT")
+
+
+class TestLineAllowancesCharges:
+    def test_elements_and_line_total(self, invoice):
+        invoice.items[0].allowances_charges = [
+            LineAllowanceCharge(False, D("10"), reason="Mengenrabatt"),
+            LineAllowanceCharge(True, amount=D("12.5"), reason="Express")]
+        line = parse(invoice).findall(".//ram:IncludedSupplyChainTradeLineItem", NS)[0]
+        acs = line.findall(".//ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge",
+                           NS)
+        got = [(text(a, "ram:ChargeIndicator/udt:Indicator"), text(a, "ram:CalculationPercent"),
+                text(a, "ram:BasisAmount"), text(a, "ram:ActualAmount"), text(a, "ram:Reason"))
+               for a in acs]
+        assert got == [("false", "10", "995.00", "99.50", "Mengenrabatt"),
+                       ("true", None, None, "12.50", "Express")]
+        assert text(line, ".//ram:LineTotalAmount") == "908.00"
+        # line allowances are not document-level allowances
+        assert parse(invoice).find(f"{SUMMATION}/ram:AllowanceTotalAmount", NS) is None
+
+    def test_xsd_valid(self, invoice):
+        invoice.items[1].allowances_charges = [LineAllowanceCharge(False, D("5"), reason="x")]
+        assert check_xsd(build_xml(invoice)) == []

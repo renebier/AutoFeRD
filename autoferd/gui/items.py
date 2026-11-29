@@ -22,16 +22,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..calc import Totals, line_net
-from ..codes import UNITS, VAT_CATEGORIES, VAT_SHOWN, default_exemption_reason
+from ..calc import Totals, line_base, line_net
+from ..codes import (
+    COMMON_VAT_RATES,
+    UNITS,
+    VAT_CATEGORIES,
+    VAT_SHOWN,
+    default_exemption_reason,
+)
 from ..i18n import get_language, tr
 from ..model import AllowanceCharge, LineItem, to_decimal
 from ..pdf_render import fmt_money, fmt_number, fmt_rate
+from .line_allowances import LineAllowanceDialog, summary
 from .widgets import make_combo, set_combo
 
 COL_LABELS = ["Name *", "Description", "Item no.", "Qty", "Unit", "Net price", "VAT category",
-              "VAT %", "Net amount"]
-C_NAME, C_DESC, C_ID, C_QTY, C_UNIT, C_PRICE, C_CAT, C_RATE, C_NET = range(len(COL_LABELS))
+              "VAT %", "Allowance/charge", "Net amount"]
+(C_NAME, C_DESC, C_ID, C_QTY, C_UNIT, C_PRICE, C_CAT, C_RATE, C_AC,
+ C_NET) = range(len(COL_LABELS))
 NUMERIC = (C_QTY, C_PRICE, C_RATE)
 INVALID = QBrush(QColor(255, 205, 205))
 NO_RATE = "–"   # shown instead of a rate for category O
@@ -226,9 +234,29 @@ class ItemsWidget(QWidget):
 
     def __init__(self, default_rate: str = "19", parent=None):
         super().__init__(parent)
-        self.default_rate = default_rate
         self._updating = False
+        self._rate_country = "DE"
         lay = QVBoxLayout(self)
+
+        # default VAT rate for new lines, allowances and charges
+        rate_row = QHBoxLayout()
+        rate_label = QLabel(tr("Default VAT rate for new lines:"))
+        self.rate_combo = QComboBox()
+        self.rate_combo.setEditable(True)
+        self.rate_combo.setMinimumWidth(90)
+        self.rate_combo.setToolTip(tr("Used for new lines, allowances and charges with VAT "
+                                      "category S. Saved with the invoice and in templates."))
+        self.rate_combo.editTextChanged.connect(self._on_default_rate)
+        apply_rate = QPushButton(tr("Apply to all lines"))
+        apply_rate.setToolTip(tr("Set the VAT rate of all lines with category S to the "
+                                 "default rate"))
+        apply_rate.clicked.connect(self.apply_default_rate)
+        rate_row.addWidget(rate_label)
+        rate_row.addWidget(self.rate_combo)
+        rate_row.addWidget(QLabel("%"))
+        rate_row.addWidget(apply_rate)
+        rate_row.addStretch(1)
+        lay.addLayout(rate_row)
 
         self.table = QTableWidget(0, len(COL_LABELS))
         self.table.setHorizontalHeaderLabels([tr(c) for c in COL_LABELS])
@@ -238,8 +266,8 @@ class ItemsWidget(QWidget):
         hdr = self.table.horizontalHeader()
         hdr.setSectionResizeMode(C_NAME, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(C_DESC, QHeaderView.ResizeMode.Stretch)
-        for c, w in ((C_ID, 80), (C_QTY, 70), (C_UNIT, 140), (C_PRICE, 110), (C_CAT, 250),
-                     (C_RATE, 60), (C_NET, 110)):
+        for c, w in ((C_ID, 75), (C_QTY, 60), (C_UNIT, 130), (C_PRICE, 95), (C_CAT, 225),
+                     (C_RATE, 55), (C_AC, 185), (C_NET, 105)):
             self.table.setColumnWidth(c, w)
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.setMinimumHeight(180)
@@ -256,6 +284,8 @@ class ItemsWidget(QWidget):
         lay.addLayout(buttons)
 
         self.allowances = AllowanceChargeTable(default_rate)
+        self.set_rate_options("DE")
+        self.default_rate = default_rate
         self.allowances.changed.connect(self._on_allowances_changed)
         lay.addWidget(self.allowances)
 
@@ -284,6 +314,60 @@ class ItemsWidget(QWidget):
         lay.addLayout(bottom)
         self._update_reason_visibility()
 
+    # ---------------------------------------------------------------- default VAT rate
+    @property
+    def default_rate(self) -> str:
+        """Default VAT rate as text (falls back to the first suggested rate if invalid)."""
+        value = self.default_vat_rate()
+        if value is None:
+            return self.rate_combo.itemText(0) or "19"
+        return format(value.normalize(), "f")
+
+    @default_rate.setter
+    def default_rate(self, value: str | Decimal) -> None:
+        text = _number_text(Decimal(str(value))) if str(value).strip() else ""
+        self.rate_combo.setEditText(text)
+
+    def default_vat_rate(self) -> Decimal | None:
+        """The entered default rate, or ``None`` if the input is not a valid rate."""
+        try:
+            value = _parse(self.rate_combo.currentText())
+        except ValueError:
+            return None
+        return value if Decimal("0") <= value < Decimal("100") else None
+
+    def set_rate_options(self, country: str) -> None:
+        """Offer the usual rates of the seller's country; keep a custom default rate."""
+        old_standard = COMMON_VAT_RATES.get(self._rate_country, ["19"])[0]
+        current = self.rate_combo.currentText()
+        self._rate_country = country
+        rates = COMMON_VAT_RATES.get(country, ["19", "7", "0"])
+        self.rate_combo.blockSignals(True)
+        self.rate_combo.clear()
+        for rate in rates:
+            self.rate_combo.addItem(_number_text(Decimal(rate)))
+        uncustomised = not current or current == _number_text(Decimal(old_standard))
+        self.rate_combo.setEditText(_number_text(Decimal(rates[0])) if uncustomised
+                                    else current)
+        self.rate_combo.blockSignals(False)
+        self._on_default_rate()
+
+    def apply_default_rate(self) -> None:
+        """Set the rate of every line with category S to the default rate."""
+        rate = self.default_vat_rate()
+        if rate is None:
+            return
+        for row in range(self.table.rowCount()):
+            if self.table.cellWidget(row, C_CAT).currentData() == "S":
+                self.table.item(row, C_RATE).setText(_number_text(rate))
+        self.refresh()
+
+    def _on_default_rate(self, *_args) -> None:
+        valid = self.default_vat_rate() is not None
+        self.rate_combo.setStyleSheet("" if valid else "color: #d00;")
+        self.allowances.default_rate = self.default_rate
+        self.changed.emit()
+
     def set_seller_country(self, country: str, invoice_language: str | None = None) -> None:
         """Show the default exemption reasons that apply to the seller's country."""
         for code, edit in self.reason_edits.items():
@@ -307,6 +391,12 @@ class ItemsWidget(QWidget):
         net.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
         net.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.table.setItem(row, C_NET, net)
+        ac_button = QPushButton()
+        ac_button.setFlat(True)
+        ac_button.setToolTip(tr("Allowances (e.g. discount) and charges of this line"))
+        ac_button.values = list(item.allowances_charges)
+        ac_button.clicked.connect(lambda _=False, b=ac_button: self._edit_line_allowances(b))
+        self.table.setCellWidget(row, C_AC, ac_button)
 
         unit = make_combo(UNITS)
         set_combo(unit, item.unit)
@@ -383,9 +473,19 @@ class ItemsWidget(QWidget):
                 name=self._text(row, C_NAME), description=self._text(row, C_DESC),
                 item_id=self._text(row, C_ID),
                 unit=self.table.cellWidget(row, C_UNIT).currentData(),
-                vat_category=self.table.cellWidget(row, C_CAT).currentData(), **values,
+                vat_category=self.table.cellWidget(row, C_CAT).currentData(),
+                allowances_charges=list(self.table.cellWidget(row, C_AC).values), **values,
             ))
         return out
+
+    def _edit_line_allowances(self, button: QPushButton) -> None:
+        row = next(r for r in range(self.table.rowCount())
+                   if self.table.cellWidget(r, C_AC) is button)
+        item = self.items(strict=False)[row]
+        dialog = LineAllowanceDialog(self, button.values, line_base(item), item.name)
+        if dialog.exec():
+            button.values = dialog.values
+            self.refresh()
 
     # ---------------------------------------------------------------- internal
     def _text(self, row: int, col: int) -> str:
@@ -429,14 +529,13 @@ class ItemsWidget(QWidget):
     def refresh(self) -> None:
         """Recalculate line amounts and highlight invalid numbers."""
         self._updating = True
-        for row in range(self.table.rowCount()):
+        items = self.items(strict=False)
+        for row, item in enumerate(items):
             ok = all([_mark(self.table.item(row, col)) for col in NUMERIC])
             net_item = self.table.item(row, C_NET)
-            if ok:
-                item = self.items(strict=False)[row]
-                net_item.setText(fmt_money(line_net(item), lang=_lang()))
-            else:
-                net_item.setText("?")
+            net_item.setText(fmt_money(line_net(item), lang=_lang()) if ok else "?")
+            button = self.table.cellWidget(row, C_AC)
+            button.setText(summary(button.values, line_base(item)))
         self._updating = False
         self._update_reason_visibility()
         self.changed.emit()

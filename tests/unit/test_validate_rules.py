@@ -5,7 +5,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from autoferd.model import Address, AllowanceCharge, LineItem, Party
+from autoferd.model import Address, AllowanceCharge, LineAllowanceCharge, LineItem, Party
 from autoferd.samples import (
     sample_at,
     sample_de,
@@ -186,6 +186,27 @@ RULES = [
     ("discount percent", sample_de,
      lambda i: (setattr(i, "cash_discount_percent", D("100")), setattr(i, "cash_discount_days", 7)),
      "AF-42", ERROR, "cash_discount_percent"),
+    ("line allowance value", sample_de,
+     lambda i: setattr(i.items[0], "allowances_charges", [LineAllowanceCharge(False, reason="x")]),
+     "BR-41", ERROR, "items.0"),
+    ("line allowance percent > 100", sample_de,
+     lambda i: setattr(i.items[1], "allowances_charges",
+                       [LineAllowanceCharge(False, D("120"), reason="x")]),
+     "BR-41", ERROR, "items.1"),
+    ("line allowance reason", sample_de,
+     lambda i: setattr(i.items[0], "allowances_charges", [LineAllowanceCharge(False, D("5"))]),
+     "BR-42", ERROR, "items.0"),
+    ("line charge value", sample_de,
+     lambda i: setattr(i.items[0], "allowances_charges",
+                       [LineAllowanceCharge(True, amount=D("-1"), reason="x")]),
+     "BR-43", ERROR, "items.0"),
+    ("line charge reason", sample_de,
+     lambda i: setattr(i.items[0], "allowances_charges", [LineAllowanceCharge(True, D("5"))]),
+     "BR-44", ERROR, "items.0"),
+    ("line allowance exceeds line", sample_de,
+     lambda i: setattr(i.items[0], "allowances_charges",
+                       [LineAllowanceCharge(False, amount=D("5000"), reason="x")]),
+     "AF-72", WARNING, "items.0"),
     ("discount days", sample_de, lambda i: setattr(i, "cash_discount_percent", D("2")), "AF-43",
      ERROR, "cash_discount_days"),
 ]

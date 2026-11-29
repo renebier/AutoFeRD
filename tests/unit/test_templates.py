@@ -47,7 +47,7 @@ class TestCreate:
     def test_only_selected_parts_stored(self, full_invoice):
         tpl = T.create_template(full_invoice, "X", ["design", "seller"])
         assert tpl.parts == ["seller", "design"]  # fixed order
-        assert set(tpl.data) == {"seller", "bank", "logo", "creditor_id", "design"}
+        assert set(tpl.data) == {"seller", "bank", "logo", "creditor_id", "default_vat_rate", "design"}
         assert "number" not in tpl.data and "items" not in tpl.data
         assert tpl.due_days is None  # payment not selected
 

@@ -6,7 +6,15 @@ from decimal import Decimal as D
 
 import pytest
 
-from autoferd.model import Address, AllowanceCharge, Invoice, LineItem, Party, to_decimal
+from autoferd.model import (
+    Address,
+    AllowanceCharge,
+    Invoice,
+    LineAllowanceCharge,
+    LineItem,
+    Party,
+    to_decimal,
+)
 
 
 class TestToDecimal:
@@ -139,6 +147,15 @@ class TestJson:
     def test_bool_decoding(self, raw, expected):
         inv = Invoice.from_dict({"allowances_charges": [{"is_charge": raw, "amount": "1"}]})
         assert inv.allowances_charges[0].is_charge is expected
+
+    def test_line_allowances_and_default_rate_roundtrip(self, invoice):
+        invoice.items[0].allowances_charges = [LineAllowanceCharge(False, D("10"), reason="R"),
+                                               LineAllowanceCharge(True, amount=D("3.5"))]
+        invoice.default_vat_rate = D("7")
+        restored = Invoice.from_dict(json.loads(invoice.to_json()))
+        assert restored == invoice
+        assert isinstance(restored.items[0].allowances_charges[0].percent, D)
+        assert Invoice.from_dict({}).default_vat_rate is None
 
     def test_from_dict_requires_object(self):
         with pytest.raises(ValueError, match="JSON object"):

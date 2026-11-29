@@ -4,9 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
-## [0.2.0] – 2026-11-28
+## [0.2.0] – 2026-11-29
 
 ### Added
+- allowances and charges per invoice line (BG-27 / BG-28), as percentage or fixed amount,
+  edited in the new *Allowance/charge* column of the lines table
+- default VAT rate for new lines (e.g. 7 %) with *Apply to all lines*; saved with the invoice
+  and in the template part *Seller*
 - English user interface and German translation; UI language from the *Settings* menu,
   `AUTOFERD_LANG` or the system locale; `--lang` for the command line
 - invoice language per invoice (German / English) for the PDF and default notes
@@ -15,7 +19,7 @@ All notable changes to this project are documented here. The format follows
 - early payment discount (Skonto) in the structured `#SKONTO#` syntax
 - separate delivery address (BG-13)
 - GiroCode (EPC QR code) on invoices paid by SEPA credit transfer
-- samples and compliance variants for the new features (31 variants, all valid in Mustang)
+- samples and compliance variants for the new features (35 variants, all valid in Mustang)
 - MIT licence, third-party notices, contributing guide, security policy, agent guide
 - English documentation: research, invoice requirement analysis, architecture, roadmap
 

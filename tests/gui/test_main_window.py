@@ -303,7 +303,9 @@ def test_english_window(english_window):
     win.populate(sample_at())
     win._update_live()
     assert "Gross €13,935.00" in win.total_label.text()
-    assert win.items.table.item(0, 8).text() == "€11,200.00"
+    from autoferd.gui.items import C_NET
+
+    assert win.items.table.item(0, C_NET).text() == "€11,200.00"
     assert win.prepaid.text() == ""
     win.prepaid.setText("1,000.50")
     assert win.collect().prepaid_amount == D("1000.50")
@@ -320,3 +322,33 @@ def test_safe_file_name():
 
     assert _safe_name("RE/2026:01") == "RE_2026_01"
     assert _safe_name("  ") in ("invoice", "rechnung")
+
+
+def test_default_vat_rate_roundtrip(window):
+    from decimal import Decimal
+
+    inv = sample_at()
+    window.populate(inv)
+    assert window.items.default_rate == "20" and window.collect().default_vat_rate is None
+    window.items.rate_combo.setEditText("10")
+    assert window.collect().default_vat_rate == Decimal("10")
+    inv.default_vat_rate = Decimal("13")
+    window.populate(inv)
+    assert window.items.default_rate == "13"
+    window.populate(sample_at())                  # back to the country standard
+    assert window.items.default_rate == "20"
+
+
+def test_default_vat_rate_from_template(window):
+    from decimal import Decimal
+
+    from autoferd.samples import sample_de
+    from autoferd.templates import create_template
+
+    inv = sample_de()
+    inv.default_vat_rate = Decimal("7")
+    window.template_store.save(create_template(inv, "Buchhandel", ["seller"]))
+    window.template_store.set_default("Buchhandel")
+    window.new_invoice(confirm=False)
+    assert window.items.default_rate == "7"
+    assert window.collect(strict=False).items[0].vat_rate == Decimal("7")

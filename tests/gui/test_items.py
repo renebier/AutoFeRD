@@ -4,7 +4,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from autoferd.model import AllowanceCharge, LineItem
+from autoferd.model import AllowanceCharge, LineAllowanceCharge, LineItem
 from autoferd.samples import sample_de, sample_direct_debit, sample_reverse_charge
 
 
@@ -224,3 +224,107 @@ def test_reason_placeholder_follows_seller_country(items):
     assert "§ 6 Abs. 1 Z 27" in items.reason_edits["E"].placeholderText()
     items.set_seller_country("DE", "en")
     assert items.reason_edits["E"].placeholderText().startswith("VAT exempt small business")
+
+
+class TestDefaultRate:
+    def test_new_lines_use_default_rate(self, items):
+        items.rate_combo.setEditText("7")
+        items.add_row()
+        assert items.items()[0].vat_rate == D("7")
+        assert items.allowances.default_rate == "7"
+
+    def test_apply_to_all_lines(self, items):
+        items.set_items(sample_de().items)
+        items.rate_combo.setEditText("7")
+        items.apply_default_rate()
+        assert [i.vat_rate for i in items.items()] == [D("7"), D("7"), D("7")]
+
+    def test_apply_skips_categories_without_rate(self, items):
+        items.set_items(sample_reverse_charge().items)
+        items.rate_combo.setEditText("7")
+        items.apply_default_rate()
+        assert items.items()[0].vat_rate == D("0")
+
+    def test_invalid_rate_marked_and_ignored(self, items):
+        items.rate_combo.setEditText("abc")
+        assert "d00" in items.rate_combo.styleSheet()
+        assert items.default_vat_rate() is None and items.default_rate == "19"
+        items.apply_default_rate()          # no-op
+        items.rate_combo.setEditText("150")
+        assert items.default_vat_rate() is None
+
+    def test_country_change_keeps_custom_rate(self, items):
+        items.set_rate_options("AT")
+        assert items.default_rate == "20"           # not customised → follows the country
+        assert [items.rate_combo.itemText(i) for i in range(items.rate_combo.count())] == \
+            ["20", "13", "10", "0"]
+        items.rate_combo.setEditText("13")
+        items.set_rate_options("DE")
+        assert items.default_rate == "13"           # customised → kept
+
+
+class TestLineAllowancesGui:
+    def test_summary_column_and_net(self, items):
+        from autoferd.gui.items import C_AC, C_NET
+
+        data = sample_de().items
+        data[0].allowances_charges = [LineAllowanceCharge(False, D("10"), reason="Rabatt")]
+        items.set_items(data)
+        assert items.table.cellWidget(0, C_AC).text() == "-10 % Rabatt"
+        assert items.table.cellWidget(1, C_AC).text() == "–"
+        assert items.table.item(0, C_NET).text() == "895,50 €"
+        assert items.items() == data
+
+    def test_dialog_edit(self, items, monkeypatch):
+        from autoferd.gui import items as mod
+        from autoferd.gui.line_allowances import L_AMOUNT, L_PERCENT, L_REASON
+
+        items.set_items(sample_de().items)
+
+        def fake_exec(dialog):
+            assert dialog.base == D("995.00")
+            dialog.add_row(LineAllowanceCharge(False))
+            dialog.table.item(0, L_PERCENT).setText("12,5")
+            dialog.table.item(0, L_REASON).setText("Sonderrabatt")
+            dialog.add_row(LineAllowanceCharge(True))
+            dialog.table.item(1, L_AMOUNT).setText("10")
+            dialog.table.item(1, L_REASON).setText("Verpackung")
+            dialog.accept()
+            return True
+
+        monkeypatch.setattr(mod.LineAllowanceDialog, "exec", fake_exec)
+        items.table.cellWidget(0, mod.C_AC).click()
+        got = items.items()[0].allowances_charges
+        assert got == [LineAllowanceCharge(False, D("12.5"), D("0"), "Sonderrabatt"),
+                       LineAllowanceCharge(True, D("0"), D("10"), "Verpackung")]
+        assert items.table.cellWidget(0, mod.C_AC).text() == "2 Einträge"
+
+    def test_dialog_rejects_invalid_number(self, qapp, monkeypatch):
+        from PySide6.QtWidgets import QMessageBox
+
+        from autoferd.gui.line_allowances import L_PERCENT, LineAllowanceDialog
+
+        warnings = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
+        dialog = LineAllowanceDialog(None, [LineAllowanceCharge(False, D("5"), reason="x")],
+                                     D("100"))
+        dialog.table.item(0, L_PERCENT).setText("viel")
+        dialog.accept()
+        assert warnings and "Zeile 1" in warnings[0] and dialog.result() == 0
+        dialog.remove_row()                 # nothing selected – no-op
+
+    def test_duplicate_keeps_line_allowances(self, items):
+        data = sample_de().items[:1]
+        data[0].allowances_charges = [LineAllowanceCharge(False, D("5"), reason="x")]
+        items.set_items(data)
+        items.table.selectRow(0)
+        items.duplicate_row()
+        assert items.items()[1].allowances_charges == data[0].allowances_charges
+
+
+def test_summary_texts(qapp):
+    from autoferd.gui.line_allowances import summary
+
+    assert summary([], D("10")) == "–"
+    assert summary([LineAllowanceCharge(True, amount=D("2.5"), reason="Fracht")], D("10")) == \
+        "+2,50 € Fracht"

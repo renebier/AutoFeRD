@@ -234,6 +234,14 @@ GERMAN: dict[str, str] = {
         "{where}: Der Einzelpreis darf nicht negativ sein (für Minderungen eine negative "
         "Menge verwenden).",
     "{where}: quantity is 0.": "{where}: Menge ist 0.",
+    "charge": "Zuschlag",
+    "allowance": "Nachlass",
+    "{where}: the {kind} needs a percentage between 0 and 100 or an amount greater than 0.":
+        "{where}: Der {kind} braucht einen Prozentsatz zwischen 0 und 100 oder einen Betrag "
+        "größer als 0.",
+    "{where}: the {kind} needs a reason.": "{where}: Der {kind} braucht einen Grund.",
+    "{where}: the allowances exceed the line amount.":
+        "{where}: Die Nachlässe sind höher als der Positionsbetrag.",
     "{where}: unknown VAT category “{category}”.":
         "{where}: Unbekannte USt-Kategorie „{category}“.",
     "{where}: category S requires a VAT rate greater than 0.":
@@ -564,6 +572,26 @@ GERMAN: dict[str, str] = {
     "Allowance/charge {n}: “{text}” is not a valid number ({column}).":
         "Nachlass/Zuschlag {n}: „{text}“ ist keine gültige Zahl ({column}).",
     "＋ Line": "＋ Position",
+    "Allowance/charge": "Nachlass/Zuschlag",
+    "Default VAT rate for new lines:": "Standard-Steuersatz für neue Positionen:",
+    "Used for new lines, allowances and charges with VAT category S. Saved with the invoice "
+    "and in templates.":
+        "Gilt für neue Positionen, Nachlässe und Zuschläge mit USt-Kategorie S. Wird mit der "
+        "Rechnung und in Vorlagen gespeichert.",
+    "Apply to all lines": "Auf alle Positionen anwenden",
+    "Set the VAT rate of all lines with category S to the default rate":
+        "Steuersatz aller Positionen mit Kategorie S auf den Standard-Steuersatz setzen",
+    "Allowances (e.g. discount) and charges of this line":
+        "Nachlässe (z. B. Rabatt) und Zuschläge dieser Position",
+    "{n} entries": "{n} Einträge",
+    "Allowances and charges of the line": "Nachlässe und Zuschläge der Position",
+    "{name} – quantity × price: {amount}. Enter a percentage or a fixed amount.":
+        "{name} – Menge × Preis: {amount}. Prozentsatz oder festen Betrag eingeben.",
+    "Line": "Position",
+    "Percent": "Prozent",
+    "Discount": "Rabatt",
+    "Row {n}: \u201c{text}\u201d is not a valid number ({column}).":
+        "Zeile {n}: \u201e{text}\u201c ist keine gültige Zahl ({column}).",
     "Duplicate": "Duplizieren",
     "Exemption reasons (shown on the invoice)": "Befreiungsgründe (erscheinen auf der Rechnung)",
     "Totals": "Summen",

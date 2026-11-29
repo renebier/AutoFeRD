@@ -15,6 +15,7 @@ import argparse
 import os
 import sys
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,7 @@ def shoot(lang: str, out: Path) -> None:
     from autoferd.gui.style import apply_style
     from autoferd.gui.templates_dialog import TemplateManagerDialog
     from autoferd.i18n import set_language
+    from autoferd.model import LineAllowanceCharge
     from autoferd.samples import sample_de, sample_direct_debit, sample_en
     from autoferd.templates import TemplateStore, create_template
 
@@ -73,7 +75,11 @@ def shoot(lang: str, out: Path) -> None:
 
         grab(TAB_SELLER, "gui-seller.png")
         grab(TAB_ITEMS, "gui-lines.png")
-        window.populate(sample_direct_debit())
+        with_discount = sample_direct_debit()
+        with_discount.items[0].allowances_charges = [
+            LineAllowanceCharge(False, Decimal("10"),
+                                reason="Mengenrabatt" if lang == "de" else "Volume discount")]
+        window.populate(with_discount)
         grab(TAB_ITEMS, "gui-allowances.png")
         window.populate(invoice)
         grab(TAB_DESIGN, "gui-design.png")

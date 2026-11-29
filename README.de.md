@@ -15,7 +15,7 @@ im übrigen Euro-Raum angenommen.
 
 - ✅ **ZUGFeRD 2.5.2 = Factur-X 1.09.2**, Profile **EN 16931** und **XRECHNUNG 3.0**
 - ✅ **Prüfung vor dem Export**: Pflichtangaben (Deutschland, Österreich, XRechnung), XSD und EN-16931-Schematron
-- ✅ **PDF/A-3b** mit veraPDF geprüft, XML mit den KoSIT-Regeln – 0 Fehler, 0 Warnungen bei 31 Testrechnungen
+- ✅ **PDF/A-3b** mit veraPDF geprüft, XML mit den KoSIT-Regeln – 0 Fehler, 0 Warnungen bei 35 Testrechnungen
 - ✅ läuft **offline** unter Windows, macOS und Linux – ohne Konto, ohne Cloud
 - ✅ Oberfläche auf Deutsch und Englisch, Rechnungen auf Deutsch oder Englisch
 - ✅ [MIT-Lizenz](LICENSE) – auch für die gewerbliche Nutzung kostenlos
@@ -27,7 +27,8 @@ im übrigen Euro-Raum angenommen.
 - **Rechnungsarten:** Rechnung, Teilrechnung, Korrekturrechnung und Gutschrift/Storno mit Bezug auf die ursprüngliche Rechnung
 - **Alle USt-Kategorien:** S (Normal-/ermäßigter Satz), Z (Nullsatz), E (z. B. **Kleinunternehmer § 19 UStG**), AE (**Reverse Charge**), K (innergemeinschaftliche Lieferung), G (Ausfuhr), O (nicht steuerbar) – mit den vorgeschriebenen Hinweisen und VATEX-Codes
 - **Steuerausweis exakt nach XML:** Umsatzsteuer erscheint nur bei den Kategorien S und Z, sonst nur der Pflichthinweis
-- **Nachlässe und Zuschläge** auf Belegebene (Rabatt, Versand, Verpackung) mit korrekter USt-Aufteilung
+- **Nachlässe und Zuschläge je Position** (z. B. „10 % Mengenrabatt“, prozentual oder als Betrag) und **auf Belegebene** (Rabatt, Versand, Verpackung) mit korrekter USt-Aufteilung
+- **Standard-Steuersatz** (z. B. 7 % für Bücher) für neue Positionen, per Klick auf alle Positionen anwendbar und in Vorlagen gespeichert
 - **Skonto** in der strukturierten XRechnung-Syntax `#SKONTO#`
 - **Zahlungsarten:** SEPA-Überweisung mit **GiroCode** (QR-Code für Banking-Apps), **SEPA-Lastschrift** mit Mandatsreferenz und Gläubiger-ID, bar, Karte
 - **Abweichende Lieferanschrift**, Leistungsdatum oder -zeitraum, Bestell-, Vertrags- und Käuferreferenz (Leitweg-ID), Anzahlungen
@@ -63,7 +64,7 @@ Die Oberfläche startet in der Systemsprache. Umschalten unter **Einstellungen �
 1. **Rechnungssteller:** eigene Firmen- und Bankdaten, optional ein Logo. Einmal *Als Vorlage speichern…* mit *Für neue Rechnungen als Standard verwenden* – dann ist alles bei jeder neuen Rechnung vorbefüllt.
 2. **Empfänger:** Kundendaten, bei Behörden die **Leitweg-ID**, bei Lastschrift das Mandat, ggf. eine abweichende Lieferanschrift.
 3. **Rechnung:** Nummer, Datum, Leistungsdatum, Profil, Rechnungssprache, Zahlungsbedingungen, Skonto.
-4. **Positionen:** Menge, Einheit, Preis, USt-Kategorie; Nachlässe und Zuschläge. Die Summen erscheinen live.
+4. **Positionen:** Standard-Steuersatz wählen, dann Menge, Einheit, Preis, USt-Kategorie; Nachlass/Zuschlag je Position (Spalte *Nachlass/Zuschlag*) und auf Belegebene. Die Summen erscheinen live.
 5. **Gestaltung:** Farbe, Texte, GiroCode; *PDF-Vorschau* (Strg+P).
 6. **Prüfen & Export:** *Prüfen* (F5), dann *ZUGFeRD-PDF erstellen…* (Strg+E).
 
@@ -81,7 +82,7 @@ Die deutschen Befehle aus Version 0.1 (`autoferd vorlage liste|speichern|anwende
 
 ## Grenzen
 
-- nur **EUR**; noch keine Nachlässe/Zuschläge auf Positionsebene
+- nur **EUR**
 - Profile EN 16931 und XRECHNUNG (noch nicht EXTENDED)
 - für den **österreichischen Bund** (e-rechnung.gv.at) ist ebInterface oder Peppol-UBL nötig – Export geplant, siehe [Roadmap](docs/ROADMAP.md)
 - Versand, GoBD-Archivierung und Buchhaltung übernimmt AutoFERD nicht

@@ -34,7 +34,16 @@ from reportlab.platypus import (
 )
 
 from . import APP_NAME, __version__
-from .calc import TaxBreakdown, Totals, cash_discount_amount, compute, effective_rate, line_net
+from .calc import (
+    TaxBreakdown,
+    Totals,
+    cash_discount_amount,
+    compute,
+    effective_rate,
+    line_ac_amount,
+    line_base,
+    line_net,
+)
 from .codes import (
     COUNTRIES,
     INVOICE_TYPES,
@@ -481,6 +490,17 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
                                        item.description] if x)
         if extra:
             desc.append(_p(extra, st["cell_desc"]))
+        base = line_base(item)
+        for ac in item.allowances_charges:
+            amount = line_ac_amount(ac, base)
+            label = t("Charge") if ac.is_charge else t("Allowance")
+            if ac.percent:
+                label += f" {fmt_rate(ac.percent, lang)}"
+            if ac.reason.strip():
+                label += f": {ac.reason.strip()}"
+            signed = amount if ac.is_charge else -amount
+            desc.append(_p(f"{label} ({fmt_money(signed, invoice.currency, lang)})",
+                           st["cell_desc"]))
         if item.vat_category in VAT_SHOWN:
             vat = fmt_rate(effective_rate(item), lang)
         else:

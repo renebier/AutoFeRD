@@ -37,7 +37,8 @@ Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](R
 | payment means: SEPA credit transfer (58), credit transfer (30), cash, card | ✅ |
 | SEPA direct debit (59) with mandate reference (BT-89), creditor ID (BT-90), debtor IBAN (BT-91) | ✅ incl. check digit validation |
 | document-level allowances and charges (BG-20/21) | ✅ |
-| line-level allowances and charges (BG-27/28), gross price (BT-148) | ❌ |
+| line-level allowances and charges (BG-27/28) | ✅ percentage or amount, with reason |
+| gross price and price discount (BT-147/148) | ❌ |
 | deliver-to address (BG-13) | ✅ |
 | preceding invoice reference (BT-25/26) for credit notes and corrections | ✅ |
 | prepaid amount (BT-113) | ✅ |
@@ -74,11 +75,13 @@ Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](R
 
 - invoice language per invoice (German / English) and English user interface
 - document-level allowances and charges (BG-20 / BG-21) with VAT breakdown per rate
+- line-level allowances and charges (BG-27 / BG-28)
+- a default VAT rate for new lines (e.g. 7 %), saved in templates
 - SEPA direct debit (BT-89 / BT-90 / BT-91) with creditor ID and IBAN validation
 - early payment discount (Skonto) in the structured XRechnung syntax `#SKONTO#TAGE=…#PROZENT=…#`
 - deliver-to address (BG-13)
 - updated small business note (tax exemption wording required since 2025)
 - Austrian small businesses without UID: warning instead of an error
 
-All new features are part of the compliance catalogue (`tests/variants.py`, 31 variants)
+All new features are part of the compliance catalogue (`tests/variants.py`, 35 variants)
 and pass Mustang (veraPDF + KoSIT) with 0 errors and 0 warnings.

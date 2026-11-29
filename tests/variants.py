@@ -12,7 +12,15 @@ from collections.abc import Callable
 from datetime import date
 from decimal import Decimal as D
 
-from autoferd.model import Address, AllowanceCharge, Design, Invoice, LineItem, Party
+from autoferd.model import (
+    Address,
+    AllowanceCharge,
+    Design,
+    Invoice,
+    LineAllowanceCharge,
+    LineItem,
+    Party,
+)
 from autoferd.samples import (
     demo_logo,
     sample_at,
@@ -234,6 +242,41 @@ def english_small_business_austria() -> Invoice:
     return inv
 
 
+def line_allowances_and_charges() -> Invoice:
+    inv = sample_de()
+    inv.items[0].allowances_charges = [
+        LineAllowanceCharge(False, D("10"), reason="Mengenrabatt"),
+        LineAllowanceCharge(True, amount=D("12.50"), reason="Expresszuschlag")]
+    inv.items[2].allowances_charges = [LineAllowanceCharge(False, amount=D("5"),
+                                                           reason="Treuerabatt")]
+    return inv
+
+
+def xrechnung_line_discount() -> Invoice:
+    inv = sample_xrechnung()
+    inv.items[1].allowances_charges = [LineAllowanceCharge(False, D("15"),
+                                                           reason="Rahmenvertragsrabatt")]
+    return inv
+
+
+def english_reduced_rate_line_discount() -> Invoice:
+    inv = sample_de()
+    inv.language = "en"
+    inv.number = "INV-2026-0300"
+    inv.default_vat_rate = D("7")
+    inv.items = [LineItem("Specialist book E-invoicing", "", D("20"), "C62", D("39.90"), "S",
+                          D("7"), "BK-01",
+                          [LineAllowanceCharge(False, D("5"), reason="Bulk discount")])]
+    return inv
+
+
+def small_business_line_discount() -> Invoice:
+    inv = sample_small_business()
+    inv.items[0].allowances_charges = [LineAllowanceCharge(False, amount=D("50"),
+                                                           reason="Neukundenrabatt")]
+    return inv
+
+
 VARIANTS: dict[str, Callable[[], Invoice]] = {
     "de-standard": sample_de,
     "at-standard": sample_at,
@@ -266,4 +309,8 @@ VARIANTS: dict[str, Callable[[], Invoice]] = {
     "english-reverse-charge": sample_en,
     "english-standard-discount": english_standard_rated,
     "english-small-business-at": english_small_business_austria,
+    "line-allowances-charges": line_allowances_and_charges,
+    "xrechnung-line-discount": xrechnung_line_discount,
+    "english-reduced-rate-line-discount": english_reduced_rate_line_discount,
+    "small-business-line-discount": small_business_line_discount,
 }

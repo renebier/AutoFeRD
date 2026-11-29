@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
-from .codes import VAT_CATEGORIES, default_exemption_reason
+from .codes import COMMON_VAT_RATES, VAT_CATEGORIES, default_exemption_reason
 from .i18n import tr
-from .model import AllowanceCharge, Invoice, LineItem
+from .model import AllowanceCharge, Invoice, LineAllowanceCharge, LineItem
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -26,9 +26,33 @@ def effective_rate(item: LineItem | AllowanceCharge) -> Decimal | None:
     return fixed if fixed is not None else item.vat_rate
 
 
-def line_net(item: LineItem) -> Decimal:
-    """Line net amount (BT-131) = quantity × unit price, rounded."""
+def line_base(item: LineItem) -> Decimal:
+    """Quantity × unit price, rounded – the basis for line allowances and charges."""
     return q2(item.quantity * item.unit_price)
+
+
+def line_ac_amount(ac: LineAllowanceCharge, base: Decimal) -> Decimal:
+    """Amount of a line allowance/charge (BT-136 / BT-141): percentage of the base or fixed."""
+    if ac.percent:
+        return q2(base * ac.percent / Decimal("100"))
+    return q2(ac.amount)
+
+
+def line_net(item: LineItem) -> Decimal:
+    """Line net amount (BT-131) = quantity × unit price − line allowances + line charges."""
+    base = line_base(item)
+    net = base
+    for ac in item.allowances_charges:
+        amount = line_ac_amount(ac, base)
+        net += amount if ac.is_charge else -amount
+    return net
+
+
+def default_rate(invoice: Invoice) -> Decimal:
+    """Default VAT rate for new lines: the invoice setting or the seller country's rate."""
+    if invoice.default_vat_rate is not None:
+        return invoice.default_vat_rate
+    return Decimal(COMMON_VAT_RATES.get(invoice.seller.address.country, ["19"])[0])
 
 
 @dataclass

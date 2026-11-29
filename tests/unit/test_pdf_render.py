@@ -13,7 +13,7 @@ import pikepdf
 import pytest
 from pypdf import PdfReader
 
-from autoferd.model import Address, AllowanceCharge, LineItem, Party
+from autoferd.model import Address, AllowanceCharge, LineAllowanceCharge, LineItem, Party
 from autoferd.pdf_render import (
     fmt_date,
     fmt_iban,
@@ -359,3 +359,21 @@ class TestNewFeatures:
         invoice.contract_reference = "V-77"
         text = pdf_text(render_pdf(invoice))
         assert "Vertrag" in text and "V-77" in text
+
+
+class TestLineAllowances:
+    def test_printed_under_the_line(self, invoice):
+        invoice.items[0].allowances_charges = [
+            LineAllowanceCharge(False, D("10"), reason="Mengenrabatt"),
+            LineAllowanceCharge(True, amount=D("12.5"), reason="Expresszuschlag")]
+        text = " ".join(pdf_text(render_pdf(invoice)).split())
+        assert "Nachlass 10 %: Mengenrabatt (-99,50 €)" in text
+        assert "Zuschlag: Expresszuschlag (12,50 €)" in text
+        assert "908,00 €" in text
+
+    def test_english(self, invoice):
+        invoice.language = "en"
+        invoice.items[0].allowances_charges = [LineAllowanceCharge(False, D("10"),
+                                                                   reason="Volume discount")]
+        text = " ".join(pdf_text(render_pdf(invoice)).split())
+        assert "Allowance 10%: Volume discount (-€99.50)" in text

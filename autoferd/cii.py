@@ -11,9 +11,9 @@ from decimal import Decimal
 
 from lxml import etree
 
-from .calc import Totals, compute, effective_rate, line_net
+from .calc import Totals, compute, effective_rate, line_ac_amount, line_base, line_net
 from .codes import BUSINESS_PROCESS_PEPPOL, PAYMENT_MEANS_DIRECT_DEBIT, PROFILES, TAX_TYPE_CODE
-from .model import AllowanceCharge, Invoice, Party
+from .model import AllowanceCharge, Invoice, LineAllowanceCharge, Party
 
 NS = {
     "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
@@ -129,6 +129,9 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
         _sub(dlv, "ram:BilledQuantity", _number(item.quantity), unitCode=item.unit)
         stl = _sub(li, "ram:SpecifiedLineTradeSettlement")
         _trade_tax(stl, "ram:ApplicableTradeTax", item.vat_category, effective_rate(item))
+        base = line_base(item)
+        for ac in item.allowances_charges:   # BG-27 / BG-28
+            _line_allowance_charge(stl, ac, base)
         summ = _sub(stl, "ram:SpecifiedTradeSettlementLineMonetarySummation")
         _sub(summ, "ram:LineTotalAmount", _amount(line_net(item)))
 
@@ -264,6 +267,18 @@ def _allowance_charge(parent, ac: AllowanceCharge) -> None:
     if ac.reason.strip():
         _sub(el, "ram:Reason", ac.reason.strip())
     _trade_tax(el, "ram:CategoryTradeTax", ac.vat_category, effective_rate(ac))
+
+
+def _line_allowance_charge(parent, ac: LineAllowanceCharge, base: Decimal) -> None:
+    el = _sub(parent, "ram:SpecifiedTradeAllowanceCharge")
+    indicator = _sub(el, "ram:ChargeIndicator")
+    _sub(indicator, "udt:Indicator", "true" if ac.is_charge else "false")
+    if ac.percent:
+        _sub(el, "ram:CalculationPercent", _number(ac.percent))     # BT-138 / BT-143
+        _sub(el, "ram:BasisAmount", _amount(base))                  # BT-137 / BT-142
+    _sub(el, "ram:ActualAmount", _amount(line_ac_amount(ac, base)))
+    if ac.reason.strip():
+        _sub(el, "ram:Reason", ac.reason.strip())
 
 
 def _party(parent, tag: str, party: Party, *, seller: bool, with_contact: bool,

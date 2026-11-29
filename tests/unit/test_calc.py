@@ -7,12 +7,21 @@ import pytest
 from autoferd.calc import (
     cash_discount_amount,
     compute,
+    default_rate,
     effective_rate,
     exemption_reason_for,
+    line_ac_amount,
     line_net,
     q2,
 )
-from autoferd.model import Address, AllowanceCharge, Invoice, LineItem, Party
+from autoferd.model import (
+    Address,
+    AllowanceCharge,
+    Invoice,
+    LineAllowanceCharge,
+    LineItem,
+    Party,
+)
 from autoferd.samples import sample_at, sample_direct_debit, sample_small_business
 
 
@@ -190,3 +199,47 @@ class TestCashDiscount:
         inv = _inv(LineItem(quantity=D("1"), unit_price=D("100")),
                    cash_discount_percent=D(percent), cash_discount_days=days)
         assert cash_discount_amount(inv, compute(inv)) == D("0.00")
+
+
+class TestLineAllowancesCharges:
+    """Line-level allowances (BG-27) and charges (BG-28): BT-131 = qty × price − A + C."""
+
+    @staticmethod
+    def item(*acs, qty="5", price="199"):
+        return LineItem(quantity=D(qty), unit_price=D(price), vat_rate=D("19"),
+                        allowances_charges=list(acs))
+
+    def test_percentage_allowance(self):
+        from autoferd.calc import line_base
+
+        item = self.item(LineAllowanceCharge(False, D("10"), reason="Rabatt"))
+        assert line_base(item) == D("995.00") and line_net(item) == D("895.50")
+
+    def test_fixed_amount_and_charge(self):
+        item = self.item(LineAllowanceCharge(False, amount=D("20"), reason="x"),
+                         LineAllowanceCharge(True, amount=D("12.5"), reason="y"))
+        assert line_net(item) == D("987.50")
+
+    def test_percentage_wins_over_amount(self):
+        ac = LineAllowanceCharge(False, D("10"), D("999"), "x")
+        assert line_ac_amount(ac, D("100.00")) == D("10.00")
+
+    def test_rounding_per_allowance(self):
+        item = self.item(LineAllowanceCharge(False, D("3"), reason="x"), qty="1", price="0.55")
+        assert line_net(item) == D("0.53")        # 0.0165 → 0.02
+
+    def test_totals_use_discounted_lines(self):
+        t = compute(_inv(self.item(LineAllowanceCharge(False, D("10"), reason="Rabatt"))))
+        assert t.line_total == D("895.50") and t.allowance_total == D("0.00")
+        assert t.breakdown[0].basis == D("895.50") and t.tax_total == D("170.15")
+
+
+class TestDefaultRate:
+    def test_country_standard(self):
+        assert default_rate(Invoice()) == D("19")
+        assert default_rate(Invoice(seller=Party(address=Address(country="AT")))) == D("20")
+        assert default_rate(Invoice(seller=Party(address=Address(country="FR")))) == D("19")
+
+    def test_explicit_default(self):
+        assert default_rate(Invoice(default_vat_rate=D("7"))) == D("7")
+        assert default_rate(Invoice(default_vat_rate=D("0"))) == D("0")

@@ -41,7 +41,8 @@ MAX_NAME = 80
 
 # part → (description, invoice fields)
 PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "seller": ("Seller, bank account and logo", ("seller", "bank", "logo", "creditor_id")),
+    "seller": ("Seller, bank account and logo",
+               ("seller", "bank", "logo", "creditor_id", "default_vat_rate")),
     "buyer": ("Buyer, references and delivery address",
               ("buyer", "buyer_reference", "order_reference", "contract_reference", "ship_to",
                "mandate_reference", "debtor_iban")),

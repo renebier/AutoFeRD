@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from .. import APP_NAME, __version__
 from ..builder import InvoiceInvalidError, build, build_to_file
-from ..calc import compute
+from ..calc import compute, default_rate
 from ..cii import build_xml
 from ..codes import (
     COMMON_VAT_RATES,
@@ -612,6 +612,8 @@ class MainWindow(QMainWindow):
             design=self.design_form.value(),
             items=self.items.items(strict=strict),
             allowances_charges=self.items.allowances_charges(strict=strict),
+            default_vat_rate=self._default_vat_rate(
+                self.seller_form.fields["address.country"].currentData()),
         )
 
     @staticmethod
@@ -670,6 +672,7 @@ class MainWindow(QMainWindow):
             self.logo_form.set_value(inv.logo)
             self.design_form.set_value(inv.design)
             self._on_seller_country()
+            self.items.default_rate = default_rate(inv)
             self.items.set_items(inv.items)
             self.items.set_allowances_charges(inv.allowances_charges)
             self.items.set_reasons(inv.exemption_reasons)
@@ -699,14 +702,19 @@ class MainWindow(QMainWindow):
 
     def _on_seller_country(self, *_args) -> None:
         country = self.seller_form.fields["address.country"].currentData()
-        rate = COMMON_VAT_RATES.get(country, ["19"])[0]
-        self.items.default_rate = rate
-        self.items.allowances.default_rate = rate
+        self.items.set_rate_options(country)   # keeps a default rate chosen by the user
         self.items.set_seller_country(country, self.language.currentData())
 
     def _on_language(self, *_args) -> None:
-        self._on_seller_country()
+        country = self.seller_form.fields["address.country"].currentData()
+        self.items.set_seller_country(country, self.language.currentData())
         self._on_changed()
+
+    def _default_vat_rate(self, country: str) -> Decimal | None:
+        """The default rate to store: ``None`` if it is the usual rate of the country."""
+        rate = self.items.default_vat_rate()
+        standard = Decimal(COMMON_VAT_RATES.get(country, ["19"])[0])
+        return None if rate is None or rate == standard else rate
 
     def _on_payment_means(self, *_args) -> None:
         direct_debit = self.payment_means.currentData() in PAYMENT_MEANS_DIRECT_DEBIT

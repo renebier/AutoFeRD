@@ -11,7 +11,7 @@ from pathlib import Path
 
 from lxml import etree
 
-from .calc import Totals, compute
+from .calc import Totals, compute, line_base, line_net
 from .codes import (
     EU_COUNTRIES,
     INVOICE_TYPES,
@@ -201,6 +201,18 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
         elif item.vat_category == "S" and item.vat_rate <= 0:
             err("BR-S-05", tr("{where}: category S requires a VAT rate greater than 0.",
                               where=where), fld)
+        for ac in item.allowances_charges:   # BG-27 / BG-28
+            kind = tr("charge") if ac.is_charge else tr("allowance")
+            if ac.percent < 0 or ac.percent > 100 or (not ac.percent and ac.amount <= 0):
+                err("BR-41" if not ac.is_charge else "BR-43",
+                    tr("{where}: the {kind} needs a percentage between 0 and 100 or an amount "
+                       "greater than 0.", where=where, kind=kind), fld)
+            if _blank(ac.reason):
+                err("BR-42" if not ac.is_charge else "BR-44",
+                    tr("{where}: the {kind} needs a reason.", where=where, kind=kind), fld)
+        if item.allowances_charges and line_net(item) < 0 <= line_base(item):
+            warn("AF-72", tr("{where}: the allowances exceed the line amount.", where=where),
+                 fld)
 
     # Document-level allowances and charges (BG-20 / BG-21)
     line_categories = {i.vat_category for i in inv.items}
