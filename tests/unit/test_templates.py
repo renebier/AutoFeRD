@@ -283,7 +283,7 @@ class TestStore:
 
 
 class TestLegacyFiles:
-    """Templates written by AutoFERD 0.1 (German part names, *.vorlage.json, standard.txt)."""
+    """Templates written by the AutoFERD pre-release (German part names, *.vorlage.json, standard.txt)."""
 
     LEGACY: ClassVar[dict] = {"format": "autoferd-vorlage", "version": 1, "name": "Alt",
               "parts": ["absender", "zahlung"], "due_days": 30,

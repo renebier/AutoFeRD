@@ -84,7 +84,7 @@ autoferd template save rechnung.json "Wartung" --parts seller,buyer,items,paymen
 autoferd template apply "Wartung" -o neue-rechnung.json --number RE-2027-0001
 ```
 
-Die deutschen Befehle aus Version 0.1 (`autoferd vorlage liste|speichern|anwenden …`) funktionieren weiterhin.
+Die deutschen Befehle der Vorabversion (`autoferd vorlage liste|speichern|anwenden …`) funktionieren weiterhin.
 
 ## Grenzen
 

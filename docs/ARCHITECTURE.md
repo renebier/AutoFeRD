@@ -68,7 +68,7 @@ GUI form / JSON ──► Invoice (model.py)
 
 ## Backward compatibility
 
-AutoFERD 0.1 used German names. The following are still accepted:
+The AutoFERD pre-release used German names. The following are still accepted:
 
 - CLI: `vorlage liste|zeigen|speichern|anwenden|standard|loeschen|export|import` and the options
   `--ordner`, `--teile`, `--beschreibung`, `--standard`, `--ersetzen`, `--rechnung`, `--nummer`,

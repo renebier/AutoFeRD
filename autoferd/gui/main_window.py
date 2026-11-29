@@ -118,7 +118,7 @@ class MainWindow(QMainWindow):
         self.settings = settings or QSettings(APP_NAME, APP_NAME)
         self.template_store = template_store or TemplateStore()
         legacy = self.settings.value("template", "", str)
-        if legacy:  # take over the seller template of version 0.1
+        if legacy:  # take over the seller template of the pre-release
             migrate_legacy(legacy, self.template_store)
             self.settings.remove("template")
         self.path: Path | None = None

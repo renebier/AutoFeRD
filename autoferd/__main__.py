@@ -10,7 +10,7 @@ Examples::
     python -m autoferd --selftest test.pdf      # functional test incl. GUI
 
 The UI language of the CLI follows ``--lang``, ``AUTOFERD_LANG`` or the system locale.
-German command names of AutoFERD 0.1 (``vorlage liste`` …) are still accepted.
+German command names of the AutoFERD pre-release (``vorlage liste`` …) are still accepted.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ TEMPLATE_COMMANDS = ("template", "vorlage")
 CLI_COMMANDS = ("build", "validate", "sample", *TEMPLATE_COMMANDS, "-h", "--help", "--version",
                 "--lang")
 
-# canonical template sub-command → German alias of AutoFERD 0.1
+# canonical template sub-command → German alias of the AutoFERD pre-release
 TEMPLATE_ALIASES = {"list": "liste", "show": "zeigen", "save": "speichern", "apply": "anwenden",
                     "default": "standard", "delete": "loeschen", "export": None,
                     "import": None}

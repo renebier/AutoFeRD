@@ -1,7 +1,7 @@
 # What an invoice needs – and what AutoFERD covers
 
 A field-by-field check of the requirements for invoices in Germany and Austria (VAT law,
-EN 16931, ZUGFeRD/XRechnung, common business practice) against AutoFERD 0.2. The legal
+EN 16931, ZUGFeRD/XRechnung, common business practice) against AutoFERD 0.1. The legal
 background is in [RESEARCH.md](RESEARCH.md). This is not legal or tax advice.
 
 Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](ROADMAP.md))

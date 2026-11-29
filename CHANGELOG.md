@@ -4,7 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
-## [0.2.0] – 2026-11-29
+## [0.1.0] – 2026-11-29
+
+First public release: ZUGFeRD 2.5.2 / Factur-X 1.09.2 EN 16931 and XRECHNUNG invoices as
+PDF/A-3b, PySide6 GUI in English and German, CLI, validation (own rules DE/AT, XSD,
+Schematron), logo, templates, design, executables for Windows and Linux, Mustang
+verification in CI. "Changed" and "Fixed" refer to the internal pre-release below.
 
 ### Added
 - final invoices with prepayments: prepayment invoices (number, date, payment date, net,
@@ -63,8 +68,8 @@ All notable changes to this project are documented here. The format follows
 - HTML escaping of template names and descriptions in the template dialog
 - logo cache bounded and keyed by digest; decompression-bomb limit for logo images
 
-## [0.1.0] – 2026-11-27
+## Internal pre-release – 2026-11-27
 
-First version: ZUGFeRD 2.5 EN 16931 / XRECHNUNG invoices as PDF/A-3b, PySide6 GUI, CLI,
+Not published. German code base and user interface: ZUGFeRD 2.5 EN 16931 / XRECHNUNG invoices as PDF/A-3b, PySide6 GUI, CLI,
 validation (own rules DE/AT, XSD, Schematron), logo, templates, design, executables for
 Windows and Linux, Mustang verification in CI.

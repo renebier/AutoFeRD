@@ -22,7 +22,7 @@ PLACEHOLDERS: dict[str, str] = {
     "{contact}": "Own contact person",
 }
 
-# German placeholder names of AutoFERD 0.1 – still accepted in existing templates
+# German placeholder names of the AutoFERD pre-release – still accepted in existing templates
 LEGACY_PLACEHOLDERS: dict[str, str] = {
     "{kunde}": "{customer}",
     "{ansprechpartner_kunde}": "{customer_contact}",

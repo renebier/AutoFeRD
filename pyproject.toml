@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autoferd"
-version = "0.2.0"
+version = "0.1.0"
 description = "Free open-source ZUGFeRD / Factur-X / XRechnung e-invoice generator with GUI: create EN 16931 compliant PDF/A-3 invoices with embedded CII XML"
 readme = "README.md"
 license = "MIT"

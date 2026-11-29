@@ -136,7 +136,7 @@ class TestJson:
         assert restored == invoice and restored.cash_discount_days == 10
 
     def test_json_of_version_0_1_still_loads(self):
-        """Invoices saved by AutoFERD 0.1 lack the new fields; defaults are used."""
+        """Invoices saved by the AutoFERD pre-release lack the new fields; defaults are used."""
         old = {"number": "RE-1", "issue_date": "2026-01-02", "items": [
             {"name": "A", "quantity": "1", "unit_price": "10.00"}]}
         inv = Invoice.from_dict(old)

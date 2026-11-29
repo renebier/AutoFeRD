@@ -6,9 +6,9 @@ Ideas and planned work, roughly by priority. Contributions are welcome – see
 
 ## Done
 
-- 0.1 – ZUGFeRD 2.5 EN 16931 / XRECHNUNG, PDF/A-3b, GUI, CLI, validation (XSD, Schematron,
+- pre-release – ZUGFeRD 2.5 EN 16931 / XRECHNUNG, PDF/A-3b, GUI, CLI, validation (XSD, Schematron,
   own rules DE/AT), logo, templates, design, Windows/Linux executables, Mustang in CI
-- 0.2 – English code base and user interface, German translation, invoice language DE/EN,
+- 0.1 (first public release) – English code base and user interface, German translation, invoice language DE/EN,
   allowances and charges on document and line level, default VAT rate, SEPA direct debit,
   early payment discount (Skonto), delivery address, GiroCode, security hardening,
   open-source release (MIT)

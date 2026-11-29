@@ -244,7 +244,7 @@ class TestCliTemplates:
         assert self.run("import", str(exp), "--replace", "--dir", folder) == 0
 
     def test_german_legacy_commands_and_options(self, tmp_path, capsys):
-        """Scripts written for AutoFERD 0.1 keep working."""
+        """Scripts written for the AutoFERD pre-release keep working."""
         folder = str(tmp_path / "v")
         js = tmp_path / "at.json"
         cli(["sample", "1", "-o", str(js)])

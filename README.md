@@ -89,7 +89,7 @@ No Python needed: the GitHub Action **Build EXE** builds two standalone programs
 | `AutoFERD.exe` / `AutoFERD` | graphical user interface |
 | `autoferd-cli.exe` / `autoferd-cli` | command line (`build`, `validate`, `sample`, `template`) |
 
-**Download:** *Actions → Build EXE →* latest successful run *→ Artifacts → `AutoFERD-windows`* (or `AutoFERD-linux`). Tagged versions (`v0.2.0`, …) are also published under **Releases**.
+**Download:** *Actions → Build EXE →* latest successful run *→ Artifacts → `AutoFERD-windows`* (or `AutoFERD-linux`). Tagged versions (`v0.1.0`, …) are also published under **Releases**.
 
 > The executables are not code-signed, so Windows SmartScreen may warn on the first start (*More info → Run anyway*). The first start takes a few seconds because the program unpacks itself.
 

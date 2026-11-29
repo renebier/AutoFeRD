@@ -43,7 +43,7 @@ def test_fill_placeholders(invoice):
 
 
 def test_legacy_german_placeholders(invoice):
-    """Templates of AutoFERD 0.1 used German placeholder names."""
+    """Templates of the AutoFERD pre-release used German placeholder names."""
     text = ("{kunde}|{ansprechpartner_kunde}|{nummer}|{datum}|{faellig}|{betrag}|{firma}|"
             "{ansprechpartner}|{unknown}")
     assert fill_placeholders(text, invoice, D("1665.12")) == EXPECTED

@@ -8,7 +8,7 @@ invoice date.
 
 Templates are stored as individual JSON files (``*.template.json``) in the user's
 configuration directory and can be exported/imported, e.g. to share them in a team.
-Templates of AutoFERD 0.1 (German part names, ``*.vorlage.json``) are still read.
+Templates of the AutoFERD pre-release (German part names, ``*.vorlage.json``) are still read.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
                  ("profile", "type_code", "language", "note")),
 }
 DEFAULT_PARTS = ("seller", "payment", "design")
-# German part names of AutoFERD 0.1
+# German part names of the AutoFERD pre-release
 LEGACY_PARTS = {"absender": "seller", "empfaenger": "buyer", "positionen": "items",
                 "zahlung": "payment", "gestaltung": "design", "einstellungen": "settings"}
 
@@ -216,7 +216,7 @@ def _config_base() -> Path:
 def default_template_dir() -> Path:
     """User directory for templates (override with ``AUTOFERD_TEMPLATES``).
 
-    If only the directory of AutoFERD 0.1 (``Vorlagen``) exists, it keeps being used.
+    If only the directory of the AutoFERD pre-release (``Vorlagen``) exists, it keeps being used.
     """
     for var in (ENV_DIR, *LEGACY_ENV_DIRS):
         if os.environ.get(var):
@@ -389,7 +389,7 @@ LEGACY_NAME = "Default seller"
 
 
 def migrate_legacy(payload: str, store: TemplateStore) -> InvoiceTemplate | None:
-    """Turn the former seller template (AutoFERD 0.1 settings) into the default template."""
+    """Turn the seller template of the pre-release settings into the default template."""
     if not payload or store.list():
         return None
     try:
