@@ -35,6 +35,8 @@ def build(invoice: Invoice, *, strict: bool = True, created: datetime | None = N
           schematron: bool = True) -> BuildResult:
     """Create the ZUGFeRD PDF. With ``strict``, errors abort the build."""
     totals = compute(invoice)
+    if invoice.profile not in PROFILES:  # no XML possible; report AF-01 instead of a KeyError
+        raise InvoiceInvalidError(validate_invoice(invoice, schematron=False))
     xml = build_xml(invoice, totals)
     report = validate_invoice(invoice, xml=xml, schematron=schematron)
     if strict and report.has_errors:

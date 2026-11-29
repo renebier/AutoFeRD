@@ -248,6 +248,15 @@ class TestDefaultRate:
 class TestFinalInvoice:
     """Final invoice with base quantity and prepayments (screenshot of a real use case)."""
 
+    @pytest.mark.parametrize("category", ["Z", "E", "AE", "K", "G", "O"])
+    def test_prepayment_without_rate_has_no_tax(self, category):
+        from autoferd.calc import prepayment_amounts
+        from autoferd.model import Prepayment
+
+        amounts = prepayment_amounts(Prepayment("A-1", net_amount=D("100"),
+                                                vat_category=category, vat_rate=D("19")))
+        assert amounts.tax == 0 and amounts.gross == D("100.00")
+
     def test_amounts(self):
         from autoferd.samples import sample_final_invoice
 

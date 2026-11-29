@@ -38,7 +38,8 @@ def main(argv: list[str] | None = None, *, gui: bool = True) -> int:
         from .gui import selftest
 
         return selftest(argv[1] if len(argv) > 1 else "autoferd-selftest.pdf", shutdown_app=True)
-    if gui and (not argv or argv[0] not in CLI_COMMANDS):
+    # "--lang=de build …" is a CLI call as well as "--lang de build …"
+    if gui and (not argv or argv[0].split("=", 1)[0] not in CLI_COMMANDS):
         from .gui import run
 
         return run([sys.argv[0], *argv])

@@ -137,7 +137,7 @@ class TestRender:
 class TestPriceFormatting:
     @pytest.mark.parametrize("value,expected", [
         ("199", "199,00 €"), ("39.9", "39,90 €"), ("0.335", "0,335 €"),
-        ("1.23456", "1,2346 €"), ("1250.5", "1.250,50 €"), ("0.12345", "0,1235 €"),
+        ("1.23456", "1,23456 €"), ("1250.5", "1.250,50 €"), ("0.12345", "0,12345 €"),
     ])
     def test_price(self, value, expected):
         assert fmt_price(D(value)) == expected

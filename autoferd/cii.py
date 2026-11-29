@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from lxml import etree
 
-from .calc import Totals, compute, effective_rate, line_ac_amount, line_base, line_net
+from .calc import Totals, compute, effective_rate, line_ac_amount, line_base, line_net, q2
 from .codes import BUSINESS_PROCESS_PEPPOL, PAYMENT_MEANS_DIRECT_DEBIT, PROFILES, TAX_TYPE_CODE
 from .model import AllowanceCharge, Invoice, LineAllowanceCharge, Party
 
@@ -36,7 +36,8 @@ def _sub(parent: etree._Element, tag: str, text: str | None = None, **attrib) ->
 
 
 def _amount(value: Decimal) -> str:
-    return format(value.quantize(Decimal("0.01")), "f")
+    """Amount with two decimals, rounded half up like ``calc.q2``."""
+    return format(q2(value), "f")
 
 
 def _number(value: Decimal) -> str:

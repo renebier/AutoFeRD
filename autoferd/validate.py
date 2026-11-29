@@ -144,7 +144,7 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
     if inv.profile not in PROFILES:
         err("AF-01", tr("Unknown profile “{value}”.", value=inv.profile), "profile")
     if inv.language not in INVOICE_LANGUAGES:
-        warn("AF-02", tr("Unknown invoice language “{value}” – German is used.",
+        warn("AF-02", tr("Unknown invoice language “{value}” – the PDF is created in English.",
                          value=inv.language), "language")
     if _blank(inv.number):
         err("BT-1", tr("Invoice number is missing."), "number")
@@ -545,7 +545,7 @@ def validate_invoice(inv: Invoice, *, xml: bytes | None = None,
     report = ValidationReport()
     own = check_fields(inv, totals)
     report.extend(own)
-    if inv.items:
+    if inv.items and inv.profile in PROFILES:  # unknown profile: AF-01 is reported above
         xml = xml or build_xml(inv, totals)
         report.extend(check_xsd(xml))
         if schematron:

@@ -47,6 +47,13 @@ class TestToDecimal:
     def test_german_input_keeps_comma_as_decimal(self):
         assert to_decimal("1,234", lang="de") == D("1.234")
 
+    @pytest.mark.parametrize("text,expected", [
+        ("1.500", D("1500")), ("1.234.567", D("1234567")), ("-2.000", D("-2000")),
+        ("1.5", D("1.5")), ("0.335", D("0.335")), ("1234.5", D("1234.5")),
+    ])
+    def test_german_input_thousands_dot(self, text, expected):
+        assert to_decimal(text, lang="de") == expected
+
     @pytest.mark.parametrize("empty", ["", "   ", None])
     def test_empty_gives_default(self, empty):
         assert to_decimal(empty) == D("0")

@@ -322,6 +322,14 @@ class TestAllowancesCharges:
         assert root.find(f"{SUMMATION}/ram:AllowanceTotalAmount", NS) is None
         assert root.find(f"{SUMMATION}/ram:ChargeTotalAmount", NS) is None
 
+    def test_amount_rounded_half_up_like_totals(self, invoice):
+        invoice.allowances_charges = [AllowanceCharge(False, D("10.125"), "Rabatt")]
+        root = parse(invoice)
+        ac = find_all(root, f"{SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge")[0]
+        assert text(ac, "ram:ActualAmount") == "10.13"
+        assert text(root, f"{SUMMATION}/ram:AllowanceTotalAmount") == "10.13"
+        assert not check_xsd(build_xml(invoice))
+
     def test_only_charge(self, invoice):
         invoice.allowances_charges = [AllowanceCharge(True, D("4.90"), "Versand")]
         root = parse(invoice)

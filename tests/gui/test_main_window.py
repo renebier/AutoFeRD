@@ -379,6 +379,39 @@ class TestPrepaymentsGui:
         buttons["Entfernen"].click()
         assert window.collect().prepayments == []
 
+    def test_missing_issue_date_stays_empty(self, window):
+        from autoferd.samples import sample_final_invoice
+
+        inv = sample_final_invoice()
+        inv.prepayments[0].issue_date = None
+        window.populate(inv)
+        assert window.collect().prepayments[0].issue_date is None
+
+    def test_fixed_rate_category_locks_rate(self, window):
+        from PySide6.QtCore import Qt
+
+        from autoferd.gui.prepayments import P_CAT, P_GROSS, P_RATE
+        from autoferd.gui.widgets import set_combo
+        from autoferd.samples import sample_final_invoice
+
+        window.populate(sample_final_invoice())
+        table = window.prepayments.table
+        set_combo(table.cellWidget(0, P_CAT), "Z")
+        assert table.item(0, P_RATE).text() == "0"
+        assert not table.item(0, P_RATE).flags() & Qt.ItemFlag.ItemIsEditable
+        pre = window.collect().prepayments[0]
+        assert pre.vat_rate == 0 and table.item(0, P_GROSS).text().startswith("23.333,33")
+        set_combo(table.cellWidget(0, P_CAT), "S")
+        assert table.item(0, P_RATE).flags() & Qt.ItemFlag.ItemIsEditable
+
+    def test_currency_of_loaded_invoice_is_kept(self, window):
+        inv = sample_at()
+        inv.currency = "CHF"
+        window.populate(inv)
+        assert window.collect().currency == "CHF"
+        window.populate(sample_at())
+        assert window.collect().currency == "EUR"
+
     def test_invalid_net_amount(self, window):
         from autoferd.gui.prepayments import P_NET
         from autoferd.samples import sample_final_invoice

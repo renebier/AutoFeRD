@@ -126,6 +126,30 @@ class TestCli:
         assert cli(["build", str(js)]) == 2
         assert "could not be read" in capsys.readouterr().err
 
+    @pytest.mark.parametrize("command", ["build", "validate"])
+    def test_unknown_profile_reported_not_crashing(self, tmp_path, capsys, command):
+        inv = sample_at()
+        inv.profile = "BASIC"
+        js = tmp_path / "basic.json"
+        inv.save(js)
+        assert cli([command, str(js)]) in (1, 2)
+        captured = capsys.readouterr()
+        assert "AF-01" in captured.out + captured.err and "Traceback" not in captured.err
+
+    def test_number_in_text_field(self, tmp_path, capsys):
+        js = tmp_path / "n.json"
+        data = json.loads(sample_at().to_json())
+        data["number"] = 2026001
+        data["seller"]["address"]["postcode"] = 1010
+        js.write_text(json.dumps(data), encoding="utf-8")
+        out = tmp_path / "n.pdf"
+        assert cli(["build", str(js), "-o", str(out)]) == 0
+        assert out.exists()
+
+    def test_main_lang_equals_form_is_cli(self, capsys):
+        assert main(["--lang=de", "sample"]) == 0
+        assert "0:" in capsys.readouterr().out
+
     def test_build_rejects_pdf_input(self, tmp_path, capsys):
         (tmp_path / "x.pdf").write_bytes(b"%PDF-1.4")
         assert cli(["build", str(tmp_path / "x.pdf")]) == 2

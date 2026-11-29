@@ -44,7 +44,10 @@ class PrepaymentAmounts:
 def prepayment_amounts(prepayment: Prepayment) -> PrepaymentAmounts:
     """Net, VAT and gross amount of a prepayment invoice (VAT only for S and Z)."""
     net = q2(prepayment.net_amount)
-    rate = prepayment.vat_rate if prepayment.vat_category in VAT_SHOWN else Decimal("0")
+    rate = Decimal("0")
+    if prepayment.vat_category in VAT_SHOWN:
+        fixed = VAT_CATEGORIES.get(prepayment.vat_category, {}).get("rate_fixed")
+        rate = fixed if fixed is not None else prepayment.vat_rate
     tax = q2(net * rate / Decimal("100"))
     return PrepaymentAmounts(prepayment, net, tax, net + tax)
 

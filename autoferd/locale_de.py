@@ -201,8 +201,8 @@ GERMAN: dict[str, str] = {
     "PDF": "PDF",
     "No findings.": "Keine Befunde.",
     "Unknown profile “{value}”.": "Unbekanntes Profil „{value}“.",
-    "Unknown invoice language “{value}” – German is used.":
-        "Unbekannte Rechnungssprache „{value}“ – es wird Deutsch verwendet.",
+    "Unknown invoice language “{value}” – the PDF is created in English.":
+        "Unbekannte Rechnungssprache „{value}“ – die PDF wird auf Englisch erstellt.",
     "Invoice number is missing.": "Rechnungsnummer fehlt.",
     "Unknown invoice type “{value}”.": "Unbekannte Rechnungsart „{value}“.",
     "Currencies other than EUR are not fully supported yet (VAT amount in accounting "

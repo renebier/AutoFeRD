@@ -46,6 +46,17 @@ All notable changes to this project are documented here. The format follows
 - crash at exit (or in long sessions) on Python 3.10/3.11: PySide6 6.12 loses a reference
   to `True` with every `Signal.emit()`; all signals are now emitted through
   `autoferd.gui.compat.emit`, and allowance/charge selectors no longer store bools as item data
+- prepayments with category Z (or another fixed-rate category) were charged the rate typed in
+  the row; the rate cell is now locked to the category's rate
+- document-level allowances/charges with more than two decimals were rounded half-even in
+  the XML but half-up in the totals (BR-CO-11); all XML amounts now round half up
+- an unknown profile in a JSON file, or a number in a text field, crashed `build`/`validate`
+  instead of reporting an error
+- `autoferd --lang=de build …` started the GUI instead of the command line
+- German input "1.500" is read as 1500 (thousands separator) in the German interface
+- a prepayment without invoice date got today's date when saved from the GUI
+- the GUI kept the currency of a loaded invoice instead of silently changing it to EUR
+- unit prices with more than four decimals are printed exactly as in the XML
 
 ### Security
 - XML parsing hardened against XXE and entity expansion; embedded XML with a DOCTYPE is rejected

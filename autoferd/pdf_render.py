@@ -112,9 +112,10 @@ def fmt_money(value: Decimal, currency: str = "EUR", lang: str = "de") -> str:
 
 
 def fmt_price(value: Decimal, currency: str = "EUR", lang: str = "de") -> str:
-    """Unit price: at least 2, at most 4 decimals (e.g. ``0,335 €``)."""
+    """Unit price with at least 2 decimals and all significant ones (e.g. ``0,335 €``) –
+    the PDF must show the exact price that the XML carries (BT-146)."""
     exponent = Decimal(value).normalize().as_tuple().exponent
-    decimals = min(max(-exponent if isinstance(exponent, int) else 2, 2), 4)
+    decimals = max(-exponent if isinstance(exponent, int) else 2, 2)
     return _fmt_decimal(value, decimals, currency, lang)
 
 

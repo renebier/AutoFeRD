@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None,
                  template_store: TemplateStore | None = None):
         super().__init__()
+        self._currency = "EUR"
         self.settings = settings or QSettings(APP_NAME, APP_NAME)
         self.template_store = template_store or TemplateStore()
         legacy = self.settings.value("template", "", str)
@@ -596,7 +597,7 @@ class MainWindow(QMainWindow):
             number=number,
             type_code=self.type_code.currentData(),
             issue_date=from_qdate(self.issue_date.date()),
-            currency="EUR",
+            currency=self._currency,
             delivery_date=from_qdate(self.delivery_date.date()) if mode == 0 else None,
             period_start=from_qdate(self.period_start.date()) if mode == 1 else None,
             period_end=from_qdate(self.period_end.date()) if mode == 1 else None,
@@ -646,6 +647,8 @@ class MainWindow(QMainWindow):
 
     def populate(self, inv: Invoice) -> None:
         self._loading = True
+        # the form has no currency field: keep the loaded currency instead of forcing EUR
+        self._currency = inv.currency or "EUR"
         try:
             set_combo(self.profile, inv.profile)
             set_combo(self.type_code, inv.type_code)

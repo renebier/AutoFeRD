@@ -24,7 +24,7 @@ from ..i18n import get_language, tr
 from ..model import Prepayment, to_decimal
 from ..pdf_render import fmt_money
 from .compat import emit
-from .widgets import OptionalDate, edit_number, from_qdate, make_combo, make_date_edit, set_combo
+from .widgets import OptionalDate, edit_number, make_combo, set_combo
 
 LABELS = ["Invoice no. *", "Invoice date", "Payment date", "Net amount", "VAT category",
           "VAT %", "Gross"]
@@ -53,7 +53,7 @@ class PrepaymentTable(QGroupBox):
         self.table.setMinimumHeight(140)
         hdr = self.table.horizontalHeader()
         hdr.setSectionResizeMode(P_NUMBER, QHeaderView.ResizeMode.Stretch)
-        for col, width in ((P_DATE, 125), (P_PAID, 150), (P_NET, 110), (P_CAT, 230),
+        for col, width in ((P_DATE, 150), (P_PAID, 150), (P_NET, 110), (P_CAT, 230),
                            (P_RATE, 55), (P_GROSS, 115)):
             self.table.setColumnWidth(col, width)
         self.table.itemChanged.connect(self._on_item_changed)
@@ -75,8 +75,10 @@ class PrepaymentTable(QGroupBox):
         row = self.table.rowCount()
         self.table.insertRow(row)
         self.table.setItem(row, P_NUMBER, QTableWidgetItem(pre.number))
-        issued = make_date_edit(pre.issue_date)
-        issued.dateChanged.connect(self._changed)
+        issued = OptionalDate("")  # optional (BT-26): an empty date stays empty
+        issued.check.setToolTip(tr("Invoice date"))
+        issued.set_value(pre.issue_date)
+        issued.changed.connect(self._changed)
         self.table.setCellWidget(row, P_DATE, issued)
         paid = OptionalDate("")
         paid.check.setToolTip(tr("Paid on"))
@@ -106,10 +108,10 @@ class PrepaymentTable(QGroupBox):
             self._changed()
 
     def apply_rate(self, rate: Decimal) -> None:
-        """Set the VAT rate of all prepayments with category S."""
+        """Set the VAT rate of all prepayments whose category takes a rate (S)."""
         self._updating = True
         for row in range(self.table.rowCount()):
-            if self.table.cellWidget(row, P_CAT).currentData() == "S":
+            if _rate_editable(self.table.cellWidget(row, P_CAT).currentData()):
                 self.table.item(row, P_RATE).setText(edit_number(rate))
         self._updating = False
         self._changed()
@@ -138,7 +140,7 @@ class PrepaymentTable(QGroupBox):
                     numbers[key] = Decimal("0")
             out.append(Prepayment(
                 number=self.table.item(row, P_NUMBER).text().strip(),
-                issue_date=from_qdate(self.table.cellWidget(row, P_DATE).date()),
+                issue_date=self.table.cellWidget(row, P_DATE).value(),
                 payment_date=self.table.cellWidget(row, P_PAID).value(),
                 vat_category=self.table.cellWidget(row, P_CAT).currentData(), **numbers))
         return out
@@ -154,8 +156,25 @@ class PrepaymentTable(QGroupBox):
             return
         self._updating = True
         lang = get_language()
+        for row in range(self.table.rowCount()):
+            self._lock_rate(row)
         for row, pre in enumerate(self.values(strict=False)):
             self.table.item(row, P_GROSS).setText(
                 fmt_money(prepayment_amounts(pre).gross, lang=lang) if pre.net_amount else "")
         self._updating = False
         emit(self.changed)
+
+    def _lock_rate(self, row: int) -> None:
+        """Categories with a fixed rate (Z, E, AE, K, G) or none (O) show 0 / nothing."""
+        category = self.table.cellWidget(row, P_CAT).currentData()
+        item = self.table.item(row, P_RATE)
+        editable = _rate_editable(category)
+        flags = Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled
+        item.setFlags(flags | Qt.ItemFlag.ItemIsEditable if editable else flags)
+        if not editable:
+            fixed = VAT_CATEGORIES.get(category, {}).get("rate_fixed")
+            item.setText(edit_number(fixed) if fixed is not None else "")
+
+
+def _rate_editable(category: str) -> bool:
+    return VAT_CATEGORIES.get(category, {}).get("rate_fixed") is None and category != "O"

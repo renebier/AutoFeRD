@@ -252,6 +252,11 @@ def _decode_value(type_hint: Any, raw: Any) -> Any:
         if isinstance(raw, str):
             return raw.strip().lower() in ("1", "true", "yes", "on")
         return bool(raw)
+    if hint == "str" and not isinstance(raw, str):
+        # hand-written JSON: accept numbers in text fields (e.g. "number": 2026001)
+        if isinstance(raw, (int, float, Decimal)) and not isinstance(raw, bool):
+            return str(raw)
+        raise ValueError(f"Expected text, got {raw!r}")
     return raw
 
 
@@ -260,7 +265,8 @@ def to_decimal(value: Any, default: Decimal = Decimal("0"), lang: str | None = N
 
     If both separators occur, the last one is the decimal separator. A lone comma is a
     decimal comma (German notation) unless ``lang`` is ``"en"`` and the comma groups
-    thousands (``"1,234"``). A lone dot is always a decimal point.
+    thousands (``"1,234"``). A lone dot is a decimal point unless ``lang`` is ``"de"`` and
+    the dot groups thousands (``"1.500"`` = 1500).
     """
     if isinstance(value, Decimal):
         return value
@@ -277,6 +283,8 @@ def to_decimal(value: Any, default: Decimal = Decimal("0"), lang: str | None = N
     elif "," in text:
         thousands = lang == "en" and re.fullmatch(r"[-+]?\d{1,3}(,\d{3})+", text)
         text = text.replace(",", "") if thousands else text.replace(",", ".")
+    elif lang == "de" and re.fullmatch(r"[-+]?[1-9]\d{0,2}(\.\d{3})+", text):
+        text = text.replace(".", "")
     try:
         result = Decimal(text)
     except InvalidOperation as exc:
