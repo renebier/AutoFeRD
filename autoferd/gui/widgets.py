@@ -33,6 +33,13 @@ from ..codes import COUNTRIES
 from ..design import PLACEHOLDERS, is_valid_color
 from ..i18n import get_language, tr
 from ..model import DEFAULT_ACCENT, Address, BankAccount, Design, Logo, Party
+from .compat import emit
+
+# Item data of the allowance/charge type selectors. Strings instead of Python bools:
+# PySide6 mishandles the reference count of True/False stored as item data, which can
+# crash the interpreter at exit ("bool_dealloc: deallocating True or False").
+ALLOWANCE = "allowance"
+CHARGE = "charge"
 
 
 def to_qdate(value: date) -> QDate:
@@ -323,12 +330,12 @@ class LogoForm(QGroupBox):
         logo = logo_mod.logo_from_file(path)
         self._data, self._filename = logo.data, logo.filename
         self._refresh()
-        self.changed.emit()
+        emit(self.changed)
 
     def clear(self) -> None:
         self._data, self._filename = "", ""
         self._refresh()
-        self.changed.emit()
+        emit(self.changed)
 
     def choose_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("Choose logo"), "",
@@ -478,4 +485,4 @@ class DesignForm(QWidget):
         self.color_edit.setStyleSheet("" if valid else "border: 1px solid #d00; color: #d00;")
         self.color_edit.setToolTip(
             "" if valid else tr("Colour in the format #RRGGBB, e.g. #214D87"))
-        self.changed.emit()
+        emit(self.changed)

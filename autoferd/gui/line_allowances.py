@@ -23,7 +23,7 @@ from ..calc import line_ac_amount
 from ..i18n import get_language, tr
 from ..model import LineAllowanceCharge, to_decimal
 from ..pdf_render import fmt_money, fmt_number, fmt_rate
-from .widgets import set_combo
+from .widgets import ALLOWANCE, CHARGE, set_combo
 
 LABELS = ["Type", "Percent", "Amount", "Reason *"]
 L_TYPE, L_PERCENT, L_AMOUNT, L_REASON = range(len(LABELS))
@@ -98,9 +98,9 @@ class LineAllowanceDialog(QDialog):
         row = self.table.rowCount()
         self.table.insertRow(row)
         kind = QComboBox()
-        kind.addItem(tr("Allowance"), False)
-        kind.addItem(tr("Charge"), True)
-        set_combo(kind, ac.is_charge)
+        kind.addItem(tr("Allowance"), ALLOWANCE)
+        kind.addItem(tr("Charge"), CHARGE)
+        set_combo(kind, CHARGE if ac.is_charge else ALLOWANCE)
         self.table.setCellWidget(row, L_TYPE, kind)
         lang = get_language()
         self.table.setItem(row, L_PERCENT,
@@ -128,7 +128,7 @@ class LineAllowanceDialog(QDialog):
                                         "({column}).", n=row + 1, text=text,
                                         column=tr(LABELS[col]))) from exc
             out.append(LineAllowanceCharge(
-                is_charge=bool(self.table.cellWidget(row, L_TYPE).currentData()),
+                is_charge=self.table.cellWidget(row, L_TYPE).currentData() == CHARGE,
                 reason=self.table.item(row, L_REASON).text().strip(), **numbers))
         return out
 

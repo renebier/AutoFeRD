@@ -74,9 +74,13 @@ headless Linux install `libegl1 libgl1 libxkbcommon0 libfontconfig1`.
    `tests/unit/test_pdf_render.py::TestRender::test_only_embedded_fonts` catches mistakes.
 8. **Security:** parse untrusted XML only with `validate.parse_xml`; escape user text in Qt
    rich text with `html.escape`; no network access and no telemetry.
-9. **GUI tests** must not open modal dialogs: monkeypatch `QMessageBox`, `QFileDialog`,
+9. **Emit Qt signals with `autoferd.gui.compat.emit(signal)`**, never `signal.emit()`:
+   PySide6 6.12 corrupts the reference count of `True` on Python 3.10/3.11 with every
+   `emit()` and the interpreter eventually aborts. Do not store Python bools as Qt item
+   data either (use strings such as `widgets.CHARGE`). `tests/gui/test_compat.py` checks both.
+10. **GUI tests** must not open modal dialogs: monkeypatch `QMessageBox`, `QFileDialog`,
    `QInputDialog` or the dialog's `exec`. A real modal dialog hangs the test run.
-10. **No real personal data** in tests, samples or issues – use the fictitious sample
+11. **No real personal data** in tests, samples or issues – use the fictitious sample
     companies (`autoferd/samples.py`) and publicly documented example IBANs.
 
 ## Adding an invoice feature – checklist

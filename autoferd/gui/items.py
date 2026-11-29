@@ -33,8 +33,9 @@ from ..codes import (
 from ..i18n import get_language, tr
 from ..model import AllowanceCharge, LineItem, to_decimal
 from ..pdf_render import fmt_money, fmt_number, fmt_rate
+from .compat import emit
 from .line_allowances import LineAllowanceDialog, summary
-from .widgets import make_combo, set_combo
+from .widgets import ALLOWANCE, CHARGE, make_combo, set_combo
 
 COL_LABELS = ["Name *", "Description", "Item no.", "Qty", "Unit", "Net price", "VAT category",
               "VAT %", "Allowance/charge", "Net amount"]
@@ -157,9 +158,9 @@ class AllowanceChargeTable(QGroupBox):
         row = self.table.rowCount()
         self.table.insertRow(row)
         kind = QComboBox()
-        kind.addItem(tr("Allowance"), False)
-        kind.addItem(tr("Charge"), True)
-        set_combo(kind, ac.is_charge)
+        kind.addItem(tr("Allowance"), ALLOWANCE)
+        kind.addItem(tr("Charge"), CHARGE)
+        set_combo(kind, CHARGE if ac.is_charge else ALLOWANCE)
         kind.currentIndexChanged.connect(self.changed)
         self.table.setCellWidget(row, A_TYPE, kind)
         self.table.setItem(row, A_REASON, QTableWidgetItem(ac.reason))
@@ -170,13 +171,13 @@ class AllowanceChargeTable(QGroupBox):
         self.table.setCellWidget(row, A_CAT, cat)
         _apply_rate_rule(self.table.item(row, A_RATE), ac.vat_category, self.default_rate)
         self._updating = False
-        self.changed.emit()
+        emit(self.changed)
 
     def remove_row(self) -> None:
         row = self.table.currentRow()
         if row >= 0:
             self.table.removeRow(row)
-            self.changed.emit()
+            emit(self.changed)
 
     def set_values(self, values: list[AllowanceCharge]) -> None:
         self.table.setRowCount(0)
@@ -201,7 +202,7 @@ class AllowanceChargeTable(QGroupBox):
                                             column=tr(AC_LABELS[col]))) from exc
                     numbers[key] = Decimal("0")
             out.append(AllowanceCharge(
-                is_charge=bool(self.table.cellWidget(row, A_TYPE).currentData()),
+                is_charge=self.table.cellWidget(row, A_TYPE).currentData() == CHARGE,
                 reason=self.table.item(row, A_REASON).text().strip(),
                 vat_category=self.table.cellWidget(row, A_CAT).currentData(), **numbers))
         return out
@@ -217,7 +218,7 @@ class AllowanceChargeTable(QGroupBox):
                 _apply_rate_rule(self.table.item(row, A_RATE), combo.currentData(),
                                  self.default_rate)
                 self._updating = False
-        self.changed.emit()
+        emit(self.changed)
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         if self._updating:
@@ -226,7 +227,7 @@ class AllowanceChargeTable(QGroupBox):
             self._updating = True
             _mark(item)
             self._updating = False
-        self.changed.emit()
+        emit(self.changed)
 
 
 class ItemsWidget(QWidget):
@@ -366,7 +367,7 @@ class ItemsWidget(QWidget):
         valid = self.default_vat_rate() is not None
         self.rate_combo.setStyleSheet("" if valid else "color: #d00;")
         self.allowances.default_rate = self.default_rate
-        self.changed.emit()
+        emit(self.changed)
 
     def set_seller_country(self, country: str, invoice_language: str | None = None) -> None:
         """Show the default exemption reasons that apply to the seller's country."""
@@ -512,7 +513,7 @@ class ItemsWidget(QWidget):
 
     def _on_allowances_changed(self) -> None:
         self._update_reason_visibility()
-        self.changed.emit()
+        emit(self.changed)
 
     def _update_reason_visibility(self) -> None:
         used = {self.table.cellWidget(r, C_CAT).currentData()
@@ -538,7 +539,7 @@ class ItemsWidget(QWidget):
             button.setText(summary(button.values, line_base(item)))
         self._updating = False
         self._update_reason_visibility()
-        self.changed.emit()
+        emit(self.changed)
 
     def show_totals(self, totals: Totals | None, currency: str = "EUR") -> None:
         if totals is None:

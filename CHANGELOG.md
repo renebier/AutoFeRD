@@ -33,6 +33,11 @@ All notable changes to this project are documented here. The format follows
 - small business note mentions the tax exemption, as required since 2025
 - Austrian small businesses without a UID get a warning instead of an error
 
+### Fixed
+- crash at exit (or in long sessions) on Python 3.10/3.11: PySide6 6.12 loses a reference
+  to `True` with every `Signal.emit()`; all signals are now emitted through
+  `autoferd.gui.compat.emit`, and allowance/charge selectors no longer store bools as item data
+
 ### Security
 - XML parsing hardened against XXE and entity expansion; embedded XML with a DOCTYPE is rejected
 - HTML escaping of template names and descriptions in the template dialog
