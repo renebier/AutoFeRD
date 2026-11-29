@@ -445,6 +445,8 @@ class MainWindow(QMainWindow):
         self._field_map["items"] = (TAB_ITEMS, self.items.table)
         # new prepayments use the default VAT rate of the lines
         self.items.rate_combo.editTextChanged.connect(self._sync_prepayment_rate)
+        self.items.rate_applied.connect(
+            lambda rate: self.prepayments.apply_rate(Decimal(rate)))
         self._field_map["allowances_charges"] = (TAB_ITEMS, self.items.allowances.table)
 
     def _build_design_tab(self) -> None:

@@ -174,6 +174,13 @@ class AllowanceChargeTable(QGroupBox):
             self.table.removeRow(row)
             emit(self.changed)
 
+    def apply_rate(self, rate: Decimal) -> None:
+        """Set the VAT rate of all allowances/charges with category S."""
+        for row in range(self.table.rowCount()):
+            if self.table.cellWidget(row, A_CAT).currentData() == "S":
+                self.table.item(row, A_RATE).setText(_number_text(rate))
+        emit(self.changed)
+
     def set_values(self, values: list[AllowanceCharge]) -> None:
         self.table.setRowCount(0)
         for ac in values:
@@ -227,6 +234,7 @@ class AllowanceChargeTable(QGroupBox):
 
 class ItemsWidget(QWidget):
     changed = Signal()
+    rate_applied = Signal(str)   # default rate applied to all lines (as plain number text)
 
     def __init__(self, default_rate: str = "19", parent=None):
         super().__init__(parent)
@@ -243,10 +251,11 @@ class ItemsWidget(QWidget):
         self.rate_combo.setToolTip(tr("Used for new lines, allowances and charges with VAT "
                                       "category S. Saved with the invoice and in templates."))
         self.rate_combo.editTextChanged.connect(self._on_default_rate)
-        apply_rate = QPushButton(tr("Apply to all lines"))
-        apply_rate.setToolTip(tr("Set the VAT rate of all lines with category S to the "
-                                 "default rate"))
+        apply_rate = QPushButton(tr("Apply to all lines and prepayments"))
+        apply_rate.setToolTip(tr("Set the VAT rate of all lines, allowances, charges and "
+                                 "prepayments with category S to the default rate"))
         apply_rate.clicked.connect(self.apply_default_rate)
+        self.apply_rate_button = apply_rate
         rate_row.addWidget(rate_label)
         rate_row.addWidget(self.rate_combo)
         rate_row.addWidget(QLabel("%"))
@@ -352,14 +361,17 @@ class ItemsWidget(QWidget):
         self._on_default_rate()
 
     def apply_default_rate(self) -> None:
-        """Set the rate of every line with category S to the default rate."""
+        """Set the rate of every line and document-level allowance/charge with category S
+        to the default rate; :attr:`rate_applied` tells others (e.g. the prepayments)."""
         rate = self.default_vat_rate()
         if rate is None:
             return
         for row in range(self.table.rowCount()):
             if self.table.cellWidget(row, C_CAT).currentData() == "S":
                 self.table.item(row, C_RATE).setText(_number_text(rate))
+        self.allowances.apply_rate(rate)
         self.refresh()
+        emit(self.rate_applied, str(rate))
 
     def _on_default_rate(self, *_args) -> None:
         valid = self.default_vat_rate() is not None

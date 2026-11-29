@@ -105,6 +105,15 @@ class PrepaymentTable(QGroupBox):
             self.table.removeRow(row)
             self._changed()
 
+    def apply_rate(self, rate: Decimal) -> None:
+        """Set the VAT rate of all prepayments with category S."""
+        self._updating = True
+        for row in range(self.table.rowCount()):
+            if self.table.cellWidget(row, P_CAT).currentData() == "S":
+                self.table.item(row, P_RATE).setText(edit_number(rate))
+        self._updating = False
+        self._changed()
+
     def set_values(self, values: list[Prepayment]) -> None:
         self.table.setRowCount(0)
         for pre in values:

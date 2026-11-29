@@ -624,9 +624,11 @@ GERMAN: dict[str, str] = {
     "and in templates.":
         "Gilt für neue Positionen, Nachlässe und Zuschläge mit USt-Kategorie S. Wird mit der "
         "Rechnung und in Vorlagen gespeichert.",
-    "Apply to all lines": "Auf alle Positionen anwenden",
-    "Set the VAT rate of all lines with category S to the default rate":
-        "Steuersatz aller Positionen mit Kategorie S auf den Standard-Steuersatz setzen",
+    "Apply to all lines and prepayments": "Auf alle Positionen und Anzahlungen anwenden",
+    "Set the VAT rate of all lines, allowances, charges and prepayments with category S to "
+    "the default rate":
+        "Steuersatz aller Positionen, Nachlässe, Zuschläge und Anzahlungen mit Kategorie S auf "
+        "den Standard-Steuersatz setzen",
     "Allowances (e.g. discount) and charges of this line":
         "Nachlässe (z. B. Rabatt) und Zuschläge dieser Position",
     "{n} entries": "{n} Einträge",

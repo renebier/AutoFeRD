@@ -14,8 +14,9 @@ All notable changes to this project are documented here. The format follows
   (386; XRechnung requires 326 instead – checked as BR-DE-17)
 - allowances and charges per invoice line (BG-27 / BG-28), as percentage or fixed amount,
   edited in the new *Allowance/charge* column of the lines table
-- default VAT rate for new lines (e.g. 7 %) with *Apply to all lines*; saved with the invoice
-  and in the template part *Seller*
+- default VAT rate for new lines (e.g. 7 %) with *Apply to all lines and prepayments*
+  (lines, document-level allowances/charges and prepayments with category S); saved with
+  the invoice and in the template part *Seller*
 - English user interface and German translation; UI language from the *Settings* menu,
   `AUTOFERD_LANG` or the system locale; `--lang` for the command line
 - invoice language per invoice (German / English) for the PDF and default notes

@@ -402,3 +402,23 @@ class TestPrepaymentsGui:
         window._goto_finding(next(i for i in items if i.text(1) == "BT-25"))
         assert window.tabs.currentIndex() == TAB_INVOICE
         assert window.prepayments.table.currentRow() == 2
+
+
+def test_apply_default_rate_everywhere(window):
+    """The default VAT rate is applied to lines, allowances/charges and prepayments (S)."""
+    from autoferd.model import AllowanceCharge, LineItem, Prepayment
+    from autoferd.samples import sample_final_invoice
+
+    inv = sample_final_invoice()
+    inv.items.append(LineItem("Export", quantity=D("1"), unit_price=D("10"), vat_category="G",
+                              vat_rate=D("0")))
+    inv.allowances_charges = [AllowanceCharge(True, D("5"), "Versand", "S", D("7"))]
+    inv.prepayments.append(Prepayment("AZ-99/26", None, None, D("100"), "E", D("0")))
+    window.populate(inv)
+    window.items.rate_combo.setEditText("19")
+    window.items.apply_rate_button.click()
+    got = window.collect()
+    assert [i.vat_rate for i in got.items] == [D("19"), D("0")]
+    assert [ac.vat_rate for ac in got.allowances_charges] == [D("19")]
+    assert {p.vat_rate for p in got.prepayments[:-1]} == {D("19")}
+    assert got.prepayments[-1].vat_rate == D("0")          # category E is left alone
