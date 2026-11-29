@@ -243,3 +243,42 @@ class TestDefaultRate:
     def test_explicit_default(self):
         assert default_rate(Invoice(default_vat_rate=D("7"))) == D("7")
         assert default_rate(Invoice(default_vat_rate=D("0"))) == D("0")
+
+
+class TestFinalInvoice:
+    """Final invoice with base quantity and prepayments (screenshot of a real use case)."""
+
+    def test_amounts(self):
+        from autoferd.samples import sample_final_invoice
+
+        t = compute(sample_final_invoice())
+        assert t.line_total == D("990000.00")                 # 25 × 3,960,000 / 100
+        assert t.tax_total == D("69300.00") and t.grand_total == D("1059300.00")
+        assert t.prepayment_net == D("137500.00") and t.prepayment_tax == D("9625.00")
+        assert t.prepayment_gross == t.prepaid == D("147125.00")
+        assert t.due_payable == D("912175.00")
+        assert [p.tax for p in t.prepayments] == [D("1633.33"), D("816.67"), D("2362.50"),
+                                                  D("2362.50"), D("2450.00")]
+
+    def test_manual_prepaid_amount_is_added(self):
+        from autoferd.samples import sample_final_invoice
+
+        inv = sample_final_invoice()
+        inv.prepaid_amount = D("100")
+        assert compute(inv).prepaid == D("147225.00")
+
+    def test_prepayment_without_vat(self):
+        from autoferd.calc import prepayment_amounts
+        from autoferd.model import Prepayment
+
+        p = prepayment_amounts(Prepayment("X", net_amount=D("100"), vat_category="E"))
+        assert (p.tax, p.gross) == (D("0.00"), D("100.00"))
+
+    @pytest.mark.parametrize("base,expected", [("100", "990000.00"), ("1", "99000000.00"),
+                                               ("0", "99000000.00")])
+    def test_base_quantity(self, base, expected):
+        from autoferd.calc import line_base
+
+        item = LineItem(quantity=D("25"), unit="P1", unit_price=D("3960000"),
+                        base_quantity=D(base))
+        assert line_base(item) == D(expected)

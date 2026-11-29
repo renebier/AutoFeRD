@@ -377,3 +377,18 @@ class TestLineAllowances:
                                                                    reason="Volume discount")]
         text = " ".join(pdf_text(render_pdf(invoice)).split())
         assert "Allowance 10%: Volume discount (-€99.50)" in text
+
+
+class TestFinalInvoicePdf:
+    def test_texts(self):
+        from autoferd.samples import sample_final_invoice
+
+        text = " ".join(pdf_text(render_pdf(sample_final_invoice())).split())
+        for expected in ["Basismenge: 100", "25 Prozent", "990.000,00 €",
+                         "USt 7 % auf 990.000,00 € 69.300,00 €", "Gesamtbetrag 1.059.300,00 €",
+                         "Anzahlungen (netto) 137.500,00 €", "Anzahlungen (USt 7 %) 9.625,00 €",
+                         "Bereits gezahlt -147.125,00 €", "Zahlbetrag 912.175,00 €",
+                         "Geleistete Anzahlungen",
+                         "AZ-01/26 02.02.2026 11.02.2026 23.333,33 € 1.633,33 € (7 %) 24.966,66 €",
+                         "Summe 137.500,00 € 9.625,00 € 147.125,00 €"]:
+            assert expected in text, expected

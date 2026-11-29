@@ -259,6 +259,9 @@ def render_pdf(invoice: Invoice, totals: Totals | None = None) -> bytes:
     story.append(Spacer(1, 3 * mm))
     story.append(KeepTogether(_totals_table(invoice, totals, styles, width)))
     story.append(Spacer(1, 6 * mm))
+    if totals.prepayments:
+        story.append(_prepayment_table(invoice, totals, styles, width))
+        story.append(Spacer(1, 6 * mm))
 
     has_vat = any(b.category in VAT_SHOWN for b in totals.breakdown)
     for b in totals.breakdown:
@@ -490,6 +493,9 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
                                        item.description] if x)
         if extra:
             desc.append(_p(extra, st["cell_desc"]))
+        if item.base_quantity != 1:
+            desc.append(_p(t("Base quantity: {quantity}",
+                             quantity=fmt_number(item.base_quantity, lang)), st["cell_desc"]))
         base = line_base(item)
         for ac in item.allowances_charges:
             amount = line_ac_amount(ac, base)
@@ -513,6 +519,15 @@ def _items_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
             _p(fmt_money(line_net(item), invoice.currency, lang), st["cell_r"]),
         ])
     col = [13 * mm, None, 16 * mm, 22 * mm, 23 * mm, 14 * mm, 25 * mm]
+    # widen the quantity, price and amount columns for large numbers (no line breaks)
+    padding = 14  # left and right cell padding (6 pt each) plus a little air
+    for index, texts in ((2, [fmt_number(i.quantity, lang) for i in invoice.items]),
+                         (4, [fmt_price(i.unit_price, invoice.currency, lang)
+                              for i in invoice.items]),
+                         (6, [fmt_money(line_net(i), invoice.currency, lang)
+                              for i in invoice.items])):
+        needed = max((pdfmetrics.stringWidth(x, FONT, 9) for x in texts), default=0) + padding
+        col[index] = max(col[index], needed)
     if not show_vat:  # no VAT in the XML → no VAT column
         rows = [row[:5] + row[6:] for row in rows]
         col = col[:5] + col[6:]
@@ -613,12 +628,21 @@ def _totals_table(invoice: Invoice, totals: Totals, st, width: float) -> Table:
                            amount=money(b.basis)), money(b.tax)])
     grand_row = len(rows)
     rows.append([t("Total amount"), money(totals.grand_total)])
+    info_rows = []   # informational rows (prepayment details), printed in grey
+    if totals.prepayments:
+        info_rows.append(len(rows))
+        rows.append([t("Prepayments (net)"), money(totals.prepayment_net)])
+        for rate, tax in _prepayment_taxes(totals).items():
+            info_rows.append(len(rows))
+            rows.append([t("Prepayments ({label})",
+                           label=f"{t('VAT')} {fmt_rate(rate, lang)}"), money(tax)])
     if totals.prepaid:
         rows.append([t("Already paid"), money(-totals.prepaid)])
         rows.append([t("Amount due"), money(totals.due_payable)])
     table = Table(rows, colWidths=[width - 40 * mm, 40 * mm], hAlign="RIGHT")
     last = len(rows) - 1
     table.setStyle(TableStyle([
+        *[("TEXTCOLOR", (0, r), (-1, r), GREY) for r in info_rows],
         ("FONTNAME", (0, 0), (-1, -1), FONT),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
         ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
@@ -711,3 +735,85 @@ def _with_qr(paragraph: Paragraph, payload: str, caption: str, st) -> Table:
         ("FONTNAME", (0, 0), (-1, -1), FONT),   # the default would be Helvetica
     ]))
     return KeepTogether([table])
+
+
+def prepayment_note(invoice: Invoice, totals: Totals) -> str:
+    """Plain-text list of the deducted prepayments (invoice note BT-22 in the XML)."""
+    lang = invoice.language
+    cur = invoice.currency
+
+    def t(text: str, **values) -> str:
+        return tr(text, lang, **values)
+
+    def money(value: Decimal) -> str:
+        return fmt_money(value, cur, lang)
+
+    lines = [t("Prepayments made (deducted):")]
+    for p in totals.prepayments:
+        ref = p.prepayment.number.strip()
+        if p.prepayment.issue_date:
+            ref += " " + t("of {date}", date=fmt_date(p.prepayment.issue_date, lang))
+        lines.append(t("{reference}: net {net}, VAT {rate} {tax}, gross {gross}",
+                       reference=ref, net=money(p.net),
+                       rate=fmt_rate(p.prepayment.vat_rate if p.prepayment.vat_category
+                                     in VAT_SHOWN else Decimal(0), lang),
+                       tax=money(p.tax), gross=money(p.gross)))
+    lines.append(t("Total: net {net}, VAT {tax}, gross {gross}", net=money(totals.prepayment_net),
+                   tax=money(totals.prepayment_tax), gross=money(totals.prepayment_gross)))
+    return "\n".join(lines)
+
+
+def _prepayment_taxes(totals: Totals) -> dict[Decimal, Decimal]:
+    """VAT of the prepayment invoices grouped by rate (only rates with VAT)."""
+    out: dict[Decimal, Decimal] = {}
+    for p in totals.prepayments:
+        if p.prepayment.vat_category in VAT_SHOWN and p.tax:
+            rate = p.prepayment.vat_rate
+            out[rate] = out.get(rate, Decimal("0")) + p.tax
+    return out
+
+
+def _prepayment_table(invoice: Invoice, totals: Totals, st, width: float) -> KeepTogether:
+    """Block "Prepayments made" with one row per deducted prepayment invoice."""
+    cur = invoice.currency
+    lang = invoice.language
+
+    def t(text: str, **values) -> str:
+        return tr(text, lang, **values)
+
+    def money(value: Decimal) -> str:
+        return fmt_money(value, cur, lang)
+
+    head = ParagraphStyle("pphead", parent=st["cell"], fontSize=7.8, leading=9.5,
+                          textColor=GREY)
+    head_r = ParagraphStyle("pphead_r", parent=head, alignment=TA_RIGHT)
+    cell = ParagraphStyle("ppcell", parent=st["cell"], fontSize=7.8, leading=9.5)
+    cell_r = ParagraphStyle("ppcell_r", parent=cell, alignment=TA_RIGHT)
+    bold = ParagraphStyle("ppbold", parent=cell, fontName=FONT_BOLD)
+    bold_r = ParagraphStyle("ppbold_r", parent=cell_r, fontName=FONT_BOLD)
+    rows = [[_p(t("Invoice no."), head), _p(t("Invoice date"), head),
+             _p(t("Payment date"), head), _p(t("Net"), head_r), _p(t("VAT"), head_r),
+             _p(t("Gross"), head_r)]]
+    for p in totals.prepayments:
+        pre = p.prepayment
+        rate = pre.vat_rate if pre.vat_category in VAT_SHOWN else Decimal("0")
+        rows.append([_p(pre.number, cell), _p(fmt_date(pre.issue_date, lang), cell),
+                     _p(fmt_date(pre.payment_date, lang), cell), _p(money(p.net), cell_r),
+                     _p(f"{money(p.tax)} ({fmt_rate(rate, lang)})", cell_r),
+                     _p(money(p.gross), cell_r)])
+    rows.append([_p(t("Total"), bold), "", "", _p(money(totals.prepayment_net), bold_r),
+                 _p(money(totals.prepayment_tax), bold_r),
+                 _p(money(totals.prepayment_gross), bold_r)])
+    col = [None, 28 * mm, 28 * mm, 25 * mm, 30 * mm, 25 * mm]
+    col[0] = width - sum(c for c in col if c)
+    table = Table(rows, colWidths=col, repeatRows=1)
+    table.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (-1, -1), FONT),       # the default would be Helvetica
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEABOVE", (0, -1), (-1, -1), 0.6, st["accent_color"]),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+        ("LEFTPADDING", (0, 0), (0, -1), 0),
+    ]))
+    title = ParagraphStyle("pptitle", parent=st["bold"], fontSize=9, leading=11)
+    return KeepTogether([_p(t("Prepayments made"), title), Spacer(1, 1 * mm), table])

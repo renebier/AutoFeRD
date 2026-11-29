@@ -107,6 +107,25 @@ class LineItem:
     vat_rate: Decimal = Decimal("19")    # BT-152
     item_id: str = ""                    # BT-155 (seller's item number)
     allowances_charges: list[LineAllowanceCharge] = field(default_factory=list)
+    # price base quantity (BT-149): the unit price applies to this many units,
+    # e.g. 100 for a price per 100 percent; line amount = quantity × price / base quantity
+    base_quantity: Decimal = Decimal("1")
+
+
+@dataclass
+class Prepayment:
+    """Prepayment invoice deducted in a final invoice (German: Anzahlung/Abschlagsrechnung).
+
+    Referenced as preceding invoice (BG-3); its gross amount is part of the paid amount
+    (BT-113), its net amount and VAT are listed on the invoice (section 14(5) UStG).
+    """
+
+    number: str = ""                     # BT-25
+    issue_date: date | None = None       # BT-26
+    payment_date: date | None = None     # shown on the invoice only
+    net_amount: Decimal = Decimal("0")
+    vat_category: str = "S"
+    vat_rate: Decimal = Decimal("19")
 
 
 @dataclass
@@ -159,6 +178,7 @@ class Invoice:
     design: Design = field(default_factory=Design)
     items: list[LineItem] = field(default_factory=list)
     allowances_charges: list[AllowanceCharge] = field(default_factory=list)
+    prepayments: list[Prepayment] = field(default_factory=list)   # final invoices
 
     # ------------------------------------------------------------------ JSON
     def to_dict(self) -> dict[str, Any]:
@@ -208,6 +228,7 @@ _NESTED = {"Address": Address, "Party": Party, "BankAccount": BankAccount,
            "LineItem": LineItem, "Logo": Logo, "Design": Design,
            "AllowanceCharge": AllowanceCharge, "LineAllowanceCharge": LineAllowanceCharge}
 _LISTS = {"list[LineItem]": LineItem, "list[AllowanceCharge]": AllowanceCharge,
+          "list[Prepayment]": Prepayment,
           "list[LineAllowanceCharge]": LineAllowanceCharge}
 
 

@@ -108,6 +108,14 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
     if invoice.note.strip():
         note = _sub(doc, "ram:IncludedNote")
         _sub(note, "ram:Content", invoice.note.strip())
+    if invoice.prepayments:
+        # The deducted prepayments with their VAT must be part of the invoice
+        # (section 14(5) UStG); EN 16931 has no structured group for them, so they are
+        # stated as an invoice note (BT-22) in addition to the references (BG-3).
+        from .pdf_render import prepayment_note
+
+        note = _sub(doc, "ram:IncludedNote")
+        _sub(note, "ram:Content", prepayment_note(invoice, totals))
 
     tx = _sub(root, "rsm:SupplyChainTradeTransaction")
 
@@ -125,6 +133,9 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
         agr = _sub(li, "ram:SpecifiedLineTradeAgreement")
         price = _sub(agr, "ram:NetPriceProductTradePrice")
         _sub(price, "ram:ChargeAmount", _number(item.unit_price))
+        if item.base_quantity != 1:
+            _sub(price, "ram:BasisQuantity", _number(item.base_quantity),     # BT-149
+                 unitCode=item.unit)                                          # BT-150
         dlv = _sub(li, "ram:SpecifiedLineTradeDelivery")
         _sub(dlv, "ram:BilledQuantity", _number(item.quantity), unitCode=item.unit)
         stl = _sub(li, "ram:SpecifiedLineTradeSettlement")
@@ -247,6 +258,13 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
         if invoice.preceding_invoice_date:
             _date(ref, "ram:FormattedIssueDateTime", invoice.preceding_invoice_date,
                   qualified=True)
+    for prepayment in invoice.prepayments:   # BG-3: prepayment invoices of a final invoice
+        if not prepayment.number.strip():
+            continue
+        ref = _sub(stl, "ram:InvoiceReferencedDocument")
+        _sub(ref, "ram:IssuerAssignedID", prepayment.number.strip())
+        if prepayment.issue_date:
+            _date(ref, "ram:FormattedIssueDateTime", prepayment.issue_date, qualified=True)
 
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=True)
 

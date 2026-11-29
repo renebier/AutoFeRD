@@ -305,3 +305,23 @@ class TestReport:
     def test_empty(self):
         report = ValidationReport()
         assert not report.has_errors and report.as_text() == "No findings."
+
+
+@pytest.mark.parametrize("change,code,level", [
+    (lambda i: setattr(i.items[0], "base_quantity", D("0")), "BT-149", ERROR),
+    (lambda i: setattr(i.prepayments[0], "number", ""), "BT-25", ERROR),
+    (lambda i: setattr(i.prepayments[0], "net_amount", D("0")), "AF-90", ERROR),
+    (lambda i: setattr(i.prepayments[0], "vat_category", "XX"), "AF-91", ERROR),
+    (lambda i: setattr(i.prepayments[0], "vat_rate", D("0")), "AF-92", ERROR),
+    (lambda i: setattr(i.prepayments[0], "issue_date", date(2027, 1, 1)), "AF-93", WARNING),
+    (lambda i: setattr(i, "type_code", "386"), "AF-94", WARNING),
+    (lambda i: (setattr(i, "type_code", "386"), setattr(i, "profile", "XRECHNUNG")),
+     "BR-DE-17", ERROR),
+])
+def test_final_invoice_rules(change, code, level):
+    from autoferd.samples import sample_final_invoice
+
+    inv = sample_final_invoice()
+    assert not [f for f in check_fields(inv) if f.level == ERROR]
+    change(inv)
+    assert code in codes(check_fields(inv), level)

@@ -44,7 +44,8 @@ def test_countries_and_eu():
 
 
 def test_invoice_types_and_payment_means():
-    assert set(codes.INVOICE_TYPES) == {"380", "326", "384", "381"}
+    assert set(codes.INVOICE_TYPES) == {"380", "326", "384", "381", "386"}
+    assert codes.UNITS["P1"] == "percent"
     assert codes.PAYMENT_MEANS_NEED_IBAN <= set(codes.PAYMENT_MEANS)
 
 

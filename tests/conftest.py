@@ -89,7 +89,7 @@ def minimal_invoice() -> Invoice:
 
 
 SAMPLE_IDS = ["de", "at", "reverse-charge", "small-business", "xrechnung", "english",
-              "direct-debit"]
+              "direct-debit", "final-invoice"]
 assert len(SAMPLE_IDS) == len(SAMPLES)
 
 

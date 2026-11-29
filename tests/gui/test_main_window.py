@@ -352,3 +352,53 @@ def test_default_vat_rate_from_template(window):
     window.new_invoice(confirm=False)
     assert window.items.default_rate == "7"
     assert window.collect(strict=False).items[0].vat_rate == Decimal("7")
+
+
+class TestPrepaymentsGui:
+    def test_roundtrip_and_gross_column(self, window):
+        from autoferd.gui.prepayments import P_GROSS
+        from autoferd.samples import sample_final_invoice
+
+        inv = sample_final_invoice()
+        window.populate(inv)
+        assert window.collect().prepayments == inv.prepayments
+        assert window.prepayments.table.item(0, P_GROSS).text() == "24.966,66 €"
+        window._update_live()
+        assert "912.175,00 €" in window.header_total.text()
+
+    def test_add_remove_and_default_rate(self, window):
+        from PySide6.QtWidgets import QPushButton
+
+        window.populate(sample_at())
+        window.items.rate_combo.setEditText("10")
+        buttons = {b.text(): b for b in window.prepayments.findChildren(QPushButton)}
+        buttons["＋ Anzahlung"].click()
+        pre = window.collect(strict=False).prepayments
+        assert len(pre) == 1 and pre[0].vat_rate == D("10") and pre[0].payment_date is None
+        window.prepayments.table.selectRow(0)
+        buttons["Entfernen"].click()
+        assert window.collect().prepayments == []
+
+    def test_invalid_net_amount(self, window):
+        from autoferd.gui.prepayments import P_NET
+        from autoferd.samples import sample_final_invoice
+
+        window.populate(sample_final_invoice())
+        window.prepayments.table.item(1, P_NET).setText("viel")
+        with pytest.raises(ValueError, match="Anzahlung 2"):
+            window.collect()
+        assert window.collect(strict=False).prepayments[1].net_amount == D("0")
+
+    def test_goto_prepayment_finding(self, window):
+        from autoferd.gui.main_window import TAB_INVOICE
+        from autoferd.gui.prepayments import P_NUMBER
+        from autoferd.samples import sample_final_invoice
+
+        window.populate(sample_final_invoice())
+        window.prepayments.table.item(2, P_NUMBER).setText("")
+        window.run_check()
+        items = [window.findings.topLevelItem(i)
+                 for i in range(window.findings.topLevelItemCount())]
+        window._goto_finding(next(i for i in items if i.text(1) == "BT-25"))
+        assert window.tabs.currentIndex() == TAB_INVOICE
+        assert window.prepayments.table.currentRow() == 2

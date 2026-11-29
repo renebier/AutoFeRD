@@ -51,12 +51,12 @@ def data_strings() -> set[str]:
     keys |= {label for label, _ in templates.PARTS.values()} | {templates.LEGACY_NAME}
     keys |= set(validate.LEVEL_LABELS.values()) | set(validate.SOURCE_LABELS.values())
     try:
-        from autoferd.gui import items, line_allowances, widgets
+        from autoferd.gui import items, line_allowances, prepayments, widgets
     except ImportError:  # PySide6 not installed
         pass
     else:
         keys |= set(items.COL_LABELS) | set(items.AC_LABELS) | set(widgets.COLOR_PRESETS)
-        keys |= set(line_allowances.LABELS)
+        keys |= set(line_allowances.LABELS) | set(prepayments.LABELS)
     return keys
 
 

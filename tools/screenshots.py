@@ -42,6 +42,7 @@ def shoot(lang: str, out: Path) -> None:
     from autoferd.gui.main_window import (
         TAB_CHECK,
         TAB_DESIGN,
+        TAB_INVOICE,
         TAB_ITEMS,
         TAB_SELLER,
         MainWindow,
@@ -50,7 +51,12 @@ def shoot(lang: str, out: Path) -> None:
     from autoferd.gui.templates_dialog import TemplateManagerDialog
     from autoferd.i18n import set_language
     from autoferd.model import LineAllowanceCharge
-    from autoferd.samples import sample_de, sample_direct_debit, sample_en
+    from autoferd.samples import (
+        sample_de,
+        sample_direct_debit,
+        sample_en,
+        sample_final_invoice,
+    )
     from autoferd.templates import TemplateStore, create_template
 
     set_language(lang)
@@ -81,6 +87,14 @@ def shoot(lang: str, out: Path) -> None:
                                 reason="Mengenrabatt" if lang == "de" else "Volume discount")]
         window.populate(with_discount)
         grab(TAB_ITEMS, "gui-allowances.png")
+        final = sample_final_invoice()
+        if lang == "en":
+            final.language = "en"
+        window.populate(final)
+        grab(TAB_INVOICE, "gui-final-invoice.png")
+        pdf = Path(tmp) / "final.pdf"
+        build_to_file(final, pdf)
+        render_pdf_page(pdf, out / "sample-final-invoice.png")
         window.populate(invoice)
         grab(TAB_DESIGN, "gui-design.png")
         window.run_check()

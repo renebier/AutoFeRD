@@ -15,7 +15,7 @@ im übrigen Euro-Raum angenommen.
 
 - ✅ **ZUGFeRD 2.5.2 = Factur-X 1.09.2**, Profile **EN 16931** und **XRECHNUNG 3.0**
 - ✅ **Prüfung vor dem Export**: Pflichtangaben (Deutschland, Österreich, XRechnung), XSD und EN-16931-Schematron
-- ✅ **PDF/A-3b** mit veraPDF geprüft, XML mit den KoSIT-Regeln – 0 Fehler, 0 Warnungen bei 35 Testrechnungen
+- ✅ **PDF/A-3b** mit veraPDF geprüft, XML mit den KoSIT-Regeln – 0 Fehler, 0 Warnungen bei 40 Testrechnungen
 - ✅ läuft **offline** unter Windows, macOS und Linux – ohne Konto, ohne Cloud
 - ✅ Oberfläche auf Deutsch und Englisch, Rechnungen auf Deutsch oder Englisch
 - ✅ [MIT-Lizenz](LICENSE) – auch für die gewerbliche Nutzung kostenlos
@@ -24,7 +24,9 @@ im übrigen Euro-Raum angenommen.
 
 ## Funktionen
 
-- **Rechnungsarten:** Rechnung, Teilrechnung, Korrekturrechnung und Gutschrift/Storno mit Bezug auf die ursprüngliche Rechnung
+- **Rechnungsarten:** Rechnung, Teilrechnung, Anzahlungsrechnung, Korrekturrechnung und Gutschrift/Storno mit Bezug auf die ursprüngliche Rechnung
+- **Schlussrechnung mit Anzahlungen:** Anzahlungs-/Abschlagsrechnungen mit Datum, Zahlungsdatum, Netto und USt eintragen – sie werden abgezogen, als „Geleistete Anzahlungen“ aufgeführt und im XML referenziert
+- **Preis je Basismenge** (z. B. 25 % einer Vertragssumme: Menge 25, Einheit Prozent, Preis je 100)
 - **Alle USt-Kategorien:** S (Normal-/ermäßigter Satz), Z (Nullsatz), E (z. B. **Kleinunternehmer § 19 UStG**), AE (**Reverse Charge**), K (innergemeinschaftliche Lieferung), G (Ausfuhr), O (nicht steuerbar) – mit den vorgeschriebenen Hinweisen und VATEX-Codes
 - **Steuerausweis exakt nach XML:** Umsatzsteuer erscheint nur bei den Kategorien S und Z, sonst nur der Pflichthinweis
 - **Nachlässe und Zuschläge je Position** (z. B. „10 % Mengenrabatt“, prozentual oder als Betrag) und **auf Belegebene** (Rabatt, Versand, Verpackung) mit korrekter USt-Aufteilung
@@ -41,6 +43,10 @@ im übrigen Euro-Raum angenommen.
 | Rechnung (Sichtteil der PDF) | Prüfung |
 |---|---|
 | ![Beispielrechnung](docs/img/de/sample-invoice.png) | ![Prüfung](docs/img/de/gui-check.png) |
+
+| Schlussrechnung mit Anzahlungen | Anzahlungen im Formular |
+|---|---|
+| ![Schlussrechnung](docs/img/de/sample-final-invoice.png) | ![Anzahlungen](docs/img/de/gui-final-invoice.png) |
 
 ## Herunterladen
 

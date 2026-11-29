@@ -34,6 +34,7 @@ BUSINESS_PROCESS_PEPPOL = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
 INVOICE_TYPES: dict[str, str] = {
     "380": "Invoice",
     "326": "Partial invoice",
+    "386": "Prepayment invoice",
     "384": "Corrected invoice",
     "381": "Credit note",
 }
@@ -119,6 +120,7 @@ UNITS: dict[str, str] = {
     "MTQ": "cubic metre",
     "LTR": "litre",
     "KWH": "kilowatt hour",
+    "P1": "percent",
     "XPK": "package",
 }
 

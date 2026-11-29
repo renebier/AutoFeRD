@@ -12,7 +12,16 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 from functools import lru_cache
 
-from .model import Address, AllowanceCharge, BankAccount, Invoice, LineItem, Logo, Party
+from .model import (
+    Address,
+    AllowanceCharge,
+    BankAccount,
+    Invoice,
+    LineItem,
+    Logo,
+    Party,
+    Prepayment,
+)
 
 
 @lru_cache(maxsize=8)
@@ -240,6 +249,29 @@ def sample_direct_debit(today: date | None = None) -> Invoice:
     return inv
 
 
+def sample_final_invoice(today: date | None = None) -> Invoice:
+    """Final invoice for a contract instalment: 25 % of the contract value (price per base
+    quantity 100) at 7 % VAT, minus the prepayment invoices already issued."""
+    today = today or date(2026, 11, 27)
+    inv = sample_de(today)
+    inv.number = "RE-2026-0050"
+    inv.default_vat_rate = D("7")
+    inv.order_reference = ""
+    inv.contract_reference = "V-2026-08"
+    inv.note = ""
+    inv.items = [LineItem("Rate 01 – Vertragsunterzeichnung am 07.10.2026",
+                          "Lizenzvertrag Drehbuchentwicklung", D("25"), "P1", D("3960000"),
+                          "S", D("7"), base_quantity=D("100"))]
+    inv.prepayments = [
+        Prepayment("AZ-01/26", date(2026, 2, 2), date(2026, 2, 11), D("23333.33"), "S", D("7")),
+        Prepayment("AZ-02/26", date(2026, 3, 26), date(2026, 4, 17), D("11666.67"), "S", D("7")),
+        Prepayment("AZ-14/26", date(2026, 9, 2), date(2026, 9, 11), D("33750"), "S", D("7")),
+        Prepayment("AZ-17/26", date(2026, 10, 14), None, D("33750"), "S", D("7")),
+        Prepayment("AZ-18/26", date(2026, 10, 14), None, D("35000"), "S", D("7")),
+    ]
+    return inv
+
+
 SAMPLES = {
     "Germany – standard (19 %/7 %)": sample_de,
     "Austria – standard (20 %/10 %)": sample_at,
@@ -248,4 +280,5 @@ SAMPLES = {
     "XRechnung to a public authority": sample_xrechnung,
     "English invoice – reverse charge DE → NL": sample_en,
     "Direct debit, discount, allowance and charge": sample_direct_debit,
+    "Final invoice with prepayments": sample_final_invoice,
 }

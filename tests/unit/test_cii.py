@@ -421,3 +421,29 @@ class TestLineAllowancesCharges:
     def test_xsd_valid(self, invoice):
         invoice.items[1].allowances_charges = [LineAllowanceCharge(False, D("5"), reason="x")]
         assert check_xsd(build_xml(invoice)) == []
+
+
+class TestFinalInvoice:
+    def test_xml(self):
+        from autoferd.samples import sample_final_invoice
+
+        root = parse(sample_final_invoice())
+        price = root.find(".//ram:NetPriceProductTradePrice", NS)
+        basis = price.find("ram:BasisQuantity", NS)
+        assert basis.text == "100" and basis.get("unitCode") == "P1"
+        refs = find_all(root, f"{SETTLEMENT}/ram:InvoiceReferencedDocument")
+        assert [text(r, "ram:IssuerAssignedID") for r in refs][:2] == ["AZ-01/26", "AZ-02/26"]
+        assert text(refs[0], "ram:FormattedIssueDateTime/qdt:DateTimeString") == "20260202"
+        assert text(root, f"{SUMMATION}/ram:TotalPrepaidAmount") == "147125.00"
+        assert text(root, f"{SUMMATION}/ram:DuePayableAmount") == "912175.00"
+        notes = [n.findtext("ram:Content", namespaces=NS)
+                 for n in find_all(root, "rsm:ExchangedDocument/ram:IncludedNote")]
+        assert notes[-1].startswith("Geleistete Anzahlungen (abgezogen):")
+        assert "AZ-01/26 vom 02.02.2026: netto 23.333,33 €, USt 7 % 1.633,33 €" in notes[-1]
+        assert notes[-1].endswith("Summe: netto 137.500,00 €, USt 9.625,00 €, brutto 147.125,00 €")
+
+    def test_xsd_valid_and_no_basis_quantity_by_default(self, invoice):
+        from autoferd.samples import sample_final_invoice
+
+        assert check_xsd(build_xml(sample_final_invoice())) == []
+        assert parse(invoice).find(".//ram:BasisQuantity", NS) is None

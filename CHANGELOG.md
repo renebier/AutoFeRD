@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [0.2.0] – 2026-11-29
 
 ### Added
+- final invoices with prepayments: prepayment invoices (number, date, payment date, net,
+  VAT) are deducted (BT-113), listed as "Prepayments made", referenced in the XML (BG-3)
+  and stated with their VAT in an invoice note (section 14(5) UStG)
+- price per base quantity (BT-149), unit "percent" (P1), invoice type "Prepayment invoice"
+  (386; XRechnung requires 326 instead – checked as BR-DE-17)
 - allowances and charges per invoice line (BG-27 / BG-28), as percentage or fixed amount,
   edited in the new *Allowance/charge* column of the lines table
 - default VAT rate for new lines (e.g. 7 %) with *Apply to all lines*; saved with the invoice
@@ -19,7 +24,7 @@ All notable changes to this project are documented here. The format follows
 - early payment discount (Skonto) in the structured `#SKONTO#` syntax
 - separate delivery address (BG-13)
 - GiroCode (EPC QR code) on invoices paid by SEPA credit transfer
-- samples and compliance variants for the new features (35 variants, all valid in Mustang)
+- samples and compliance variants for the new features (40 variants, all valid in Mustang)
 - MIT licence, third-party notices, contributing guide, security policy, agent guide
 - English documentation: research, invoice requirement analysis, architecture, roadmap
 
@@ -34,6 +39,9 @@ All notable changes to this project are documented here. The format follows
 - Austrian small businesses without a UID get a warning instead of an error
 
 ### Fixed
+- numbers of 1,000 and more in input fields were shown with thousands separators and read
+  back wrongly (German "1.000" = 1); input fields now show numbers without grouping
+- large amounts no longer wrap in the line table of the PDF
 - crash at exit (or in long sessions) on Python 3.10/3.11: PySide6 6.12 loses a reference
   to `True` with every `Signal.emit()`; all signals are now emitted through
   `autoferd.gui.compat.emit`, and allowance/charge selectors no longer store bools as item data

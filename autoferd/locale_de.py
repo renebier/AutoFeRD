@@ -412,6 +412,7 @@ GERMAN: dict[str, str] = {
     "Small business (section 19 UStG)": "Kleinunternehmer (§ 19 UStG)",
     "XRechnung to a public authority": "XRechnung an Behörde",
     "English invoice – reverse charge DE → NL": "Englische Rechnung – Reverse Charge DE → NL",
+    "Final invoice with prepayments": "Schlussrechnung mit Anzahlungen",
     "Direct debit, discount, allowance and charge":
         "Lastschrift, Skonto, Nachlass und Zuschlag",
     # ------------------------------------------------------------------ CLI
@@ -572,6 +573,51 @@ GERMAN: dict[str, str] = {
     "Allowance/charge {n}: “{text}” is not a valid number ({column}).":
         "Nachlass/Zuschlag {n}: „{text}“ ist keine gültige Zahl ({column}).",
     "＋ Line": "＋ Position",
+    "Per": "je",
+    "Base quantity (BT-149): the net price applies to this quantity, e.g. 100 for a price "
+    "per 100 percent":
+        "Basismenge (BT-149): Der Nettopreis gilt für diese Menge, z. B. 100 bei einem Preis "
+        "je 100 Prozent",
+    "Base quantity: {quantity}": "Basismenge: {quantity}",
+    "percent": "Prozent",
+    "Prepayment invoice": "Anzahlungsrechnung",
+    "XRechnung does not allow the type \u201cPrepayment invoice\u201d (386) – use "
+    "\u201cPartial invoice\u201d (326).":
+        "XRechnung erlaubt die Art \u201eAnzahlungsrechnung\u201c (386) nicht – bitte "
+        "\u201eTeilrechnung\u201c (326) verwenden.",
+    "Prepayments deducted (final invoice)": "Abgezogene Anzahlungen (Schlussrechnung)",
+    "List the prepayment invoices of this order. Their net amount and VAT are deducted and "
+    "listed on the invoice; the XML references them.":
+        "Anzahlungs- bzw. Abschlagsrechnungen zu diesem Auftrag eintragen. Netto und USt "
+        "werden abgezogen und auf der Rechnung aufgeführt; das XML verweist auf sie.",
+    "Invoice no. *": "Rechnungs-Nr. *",
+    "Invoice no.": "Rechnungs-Nr.",
+    "Payment date": "Zahlungsdatum",
+    "Paid on": "Bezahlt am",
+    "Gross": "Brutto",
+    "Net": "Netto",
+    "＋ Prepayment": "＋ Anzahlung",
+    "Prepayment {n}": "Anzahlung {n}",
+    "Prepayment {n}: \u201c{text}\u201d is not a valid number ({column}).":
+        "Anzahlung {n}: \u201e{text}\u201c ist keine gültige Zahl ({column}).",
+    "Prepayments (net)": "Anzahlungen (netto)",
+    "Prepayments ({label})": "Anzahlungen ({label})",
+    "Prepayments made": "Geleistete Anzahlungen",
+    "Prepayments made (deducted):": "Geleistete Anzahlungen (abgezogen):",
+    "{reference}: net {net}, VAT {rate} {tax}, gross {gross}":
+        "{reference}: netto {net}, USt {rate} {tax}, brutto {gross}",
+    "Total: net {net}, VAT {tax}, gross {gross}":
+        "Summe: netto {net}, USt {tax}, brutto {gross}",
+    "{where}: the base quantity of the price must be greater than 0.":
+        "{where}: Die Basismenge des Preises muss größer als 0 sein.",
+    "{where}: the invoice number is missing.": "{where}: Die Rechnungsnummer fehlt.",
+    "{where}: the net amount must be greater than 0.":
+        "{where}: Der Nettobetrag muss größer als 0 sein.",
+    "{where}: the prepayment invoice is dated after this invoice.":
+        "{where}: Die Anzahlungsrechnung ist jünger als diese Rechnung.",
+    "Prepayments are usually deducted in a final invoice (type \u201cInvoice\u201d).":
+        "Anzahlungen werden üblicherweise in der Schlussrechnung (Art \u201eRechnung\u201c) "
+        "abgezogen.",
     "Allowance/charge": "Nachlass/Zuschlag",
     "Default VAT rate for new lines:": "Standard-Steuersatz für neue Positionen:",
     "Used for new lines, allowances and charges with VAT category S. Saved with the invoice "

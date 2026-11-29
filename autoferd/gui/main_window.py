@@ -51,7 +51,7 @@ from ..codes import (
 )
 from ..i18n import SUPPORTED_LANGUAGES, get_language, tr
 from ..model import INVOICE_LANGUAGES, Invoice, to_decimal
-from ..pdf_render import fmt_money, fmt_number
+from ..pdf_render import fmt_money
 from ..samples import SAMPLES
 from ..templates import (
     DEFAULT_PARTS,
@@ -65,6 +65,7 @@ from ..templates import (
 )
 from ..validate import ERROR, INFO, Finding, ValidationReport, validate_invoice, validate_pdf
 from .items import ItemsWidget
+from .prepayments import PrepaymentTable
 from .style import app_icon, primary_icon, set_state, std_icon
 from .templates_dialog import SaveTemplateDialog, TemplateManagerDialog
 from .widgets import (
@@ -74,6 +75,7 @@ from .widgets import (
     LogoForm,
     OptionalDate,
     PartyForm,
+    edit_number,
     from_qdate,
     make_combo,
     make_date_edit,
@@ -293,7 +295,9 @@ class MainWindow(QMainWindow):
 
     def _build_invoice_tab(self) -> None:
         page = QWidget()
-        lay = QHBoxLayout(page)
+        outer = QVBoxLayout(page)
+        lay = QHBoxLayout()
+        outer.addLayout(lay)
 
         left = QGroupBox(tr("Invoice"))
         form = QFormLayout(left)
@@ -418,7 +422,12 @@ class MainWindow(QMainWindow):
 
         lay.addWidget(left, 1, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
+        self.prepayments = PrepaymentTable()
+        self.prepayments.changed.connect(self._on_changed)
+        outer.addWidget(self.prepayments)
+        outer.addStretch(1)
         self.tabs.addTab(_scroll(page), tr("3 · Invoice"))
+        self._field_map["prepayments"] = (TAB_INVOICE, self.prepayments.table)
         for key, w in (("number", self.number), ("type_code", self.type_code),
                        ("profile", self.profile), ("delivery_date", self.delivery_date),
                        ("period_start", self.period_start), ("due_date", self.due_date),
@@ -434,6 +443,8 @@ class MainWindow(QMainWindow):
         self.items.changed.connect(self._on_changed)
         self.tabs.addTab(_scroll(self.items), tr("4 · Lines"))
         self._field_map["items"] = (TAB_ITEMS, self.items.table)
+        # new prepayments use the default VAT rate of the lines
+        self.items.rate_combo.editTextChanged.connect(self._sync_prepayment_rate)
         self._field_map["allowances_charges"] = (TAB_ITEMS, self.items.allowances.table)
 
     def _build_design_tab(self) -> None:
@@ -612,6 +623,7 @@ class MainWindow(QMainWindow):
             design=self.design_form.value(),
             items=self.items.items(strict=strict),
             allowances_charges=self.items.allowances_charges(strict=strict),
+            prepayments=self.prepayments.values(strict=strict),
             default_vat_rate=self._default_vat_rate(
                 self.seller_form.fields["address.country"].currentData()),
         )
@@ -628,7 +640,7 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _number_text(value: Decimal) -> str:
-        return "" if not value else fmt_number(value, get_language())
+        return "" if not value else edit_number(value)
 
     def populate(self, inv: Invoice) -> None:
         self._loading = True
@@ -675,6 +687,7 @@ class MainWindow(QMainWindow):
             self.items.default_rate = default_rate(inv)
             self.items.set_items(inv.items)
             self.items.set_allowances_charges(inv.allowances_charges)
+            self.prepayments.set_values(inv.prepayments)
             self.items.set_reasons(inv.exemption_reasons)
         finally:
             self._loading = False
@@ -704,6 +717,9 @@ class MainWindow(QMainWindow):
         country = self.seller_form.fields["address.country"].currentData()
         self.items.set_rate_options(country)   # keeps a default rate chosen by the user
         self.items.set_seller_country(country, self.language.currentData())
+
+    def _sync_prepayment_rate(self, *_args) -> None:
+        self.prepayments.default_rate = self.items.default_rate
 
     def _on_language(self, *_args) -> None:
         country = self.seller_form.fields["address.country"].currentData()
@@ -963,7 +979,8 @@ class MainWindow(QMainWindow):
         key = item.data(0, Qt.ItemDataRole.UserRole) or ""
         target = self._field_map.get(key)
         for prefix, table in (("items", self.items.table),
-                              ("allowances_charges", self.items.allowances.table)):
+                              ("allowances_charges", self.items.allowances.table),
+                              ("prepayments", self.prepayments.table)):
             if target is None and key.startswith(prefix):
                 target = self._field_map[prefix]
                 row = int(key.split(".")[1]) if "." in key else 0

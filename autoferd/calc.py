@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
-from .codes import COMMON_VAT_RATES, VAT_CATEGORIES, default_exemption_reason
+from .codes import COMMON_VAT_RATES, VAT_CATEGORIES, VAT_SHOWN, default_exemption_reason
 from .i18n import tr
-from .model import AllowanceCharge, Invoice, LineAllowanceCharge, LineItem
+from .model import AllowanceCharge, Invoice, LineAllowanceCharge, LineItem, Prepayment
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -27,8 +27,26 @@ def effective_rate(item: LineItem | AllowanceCharge) -> Decimal | None:
 
 
 def line_base(item: LineItem) -> Decimal:
-    """Quantity × unit price, rounded – the basis for line allowances and charges."""
-    return q2(item.quantity * item.unit_price)
+    """Quantity × unit price / base quantity (BT-149), rounded – the basis for line
+    allowances and charges."""
+    base_quantity = item.base_quantity if item.base_quantity > 0 else Decimal("1")
+    return q2(item.quantity * item.unit_price / base_quantity)
+
+
+@dataclass
+class PrepaymentAmounts:
+    prepayment: Prepayment
+    net: Decimal
+    tax: Decimal
+    gross: Decimal
+
+
+def prepayment_amounts(prepayment: Prepayment) -> PrepaymentAmounts:
+    """Net, VAT and gross amount of a prepayment invoice (VAT only for S and Z)."""
+    net = q2(prepayment.net_amount)
+    rate = prepayment.vat_rate if prepayment.vat_category in VAT_SHOWN else Decimal("0")
+    tax = q2(net * rate / Decimal("100"))
+    return PrepaymentAmounts(prepayment, net, tax, net + tax)
 
 
 def line_ac_amount(ac: LineAllowanceCharge, base: Decimal) -> Decimal:
@@ -74,7 +92,11 @@ class Totals:
     tax_basis_total: Decimal = ZERO     # BT-109
     tax_total: Decimal = ZERO           # BT-110
     grand_total: Decimal = ZERO         # BT-112
-    prepaid: Decimal = ZERO             # BT-113
+    prepaid: Decimal = ZERO             # BT-113 (manual amount + prepayment invoices)
+    prepayments: list[PrepaymentAmounts] = field(default_factory=list)
+    prepayment_net: Decimal = ZERO
+    prepayment_tax: Decimal = ZERO
+    prepayment_gross: Decimal = ZERO
     due_payable: Decimal = ZERO         # BT-115
     breakdown: list[TaxBreakdown] = field(default_factory=list)
 
@@ -127,7 +149,11 @@ def compute(invoice: Invoice) -> Totals:
 
     totals.tax_total = q2(sum((b.tax for b in totals.breakdown), Decimal("0")))
     totals.grand_total = totals.tax_basis_total + totals.tax_total
-    totals.prepaid = q2(invoice.prepaid_amount or Decimal("0"))
+    totals.prepayments = [prepayment_amounts(p) for p in invoice.prepayments]
+    totals.prepayment_net = sum((p.net for p in totals.prepayments), ZERO)
+    totals.prepayment_tax = sum((p.tax for p in totals.prepayments), ZERO)
+    totals.prepayment_gross = sum((p.gross for p in totals.prepayments), ZERO)
+    totals.prepaid = q2(invoice.prepaid_amount or Decimal("0")) + totals.prepayment_gross
     totals.due_payable = totals.grand_total - totals.prepaid
     return totals
 

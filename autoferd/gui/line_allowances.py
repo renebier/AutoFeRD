@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (
 from ..calc import line_ac_amount
 from ..i18n import get_language, tr
 from ..model import LineAllowanceCharge, to_decimal
-from ..pdf_render import fmt_money, fmt_number, fmt_rate
-from .widgets import ALLOWANCE, CHARGE, set_combo
+from ..pdf_render import fmt_money, fmt_rate
+from .widgets import ALLOWANCE, CHARGE, edit_number, set_combo
 
 LABELS = ["Type", "Percent", "Amount", "Reason *"]
 L_TYPE, L_PERCENT, L_AMOUNT, L_REASON = range(len(LABELS))
@@ -102,11 +102,10 @@ class LineAllowanceDialog(QDialog):
         kind.addItem(tr("Charge"), CHARGE)
         set_combo(kind, CHARGE if ac.is_charge else ALLOWANCE)
         self.table.setCellWidget(row, L_TYPE, kind)
-        lang = get_language()
         self.table.setItem(row, L_PERCENT,
-                           QTableWidgetItem(fmt_number(ac.percent, lang) if ac.percent else ""))
+                           QTableWidgetItem(edit_number(ac.percent) if ac.percent else ""))
         self.table.setItem(row, L_AMOUNT,
-                           QTableWidgetItem(fmt_number(ac.amount, lang) if ac.amount else ""))
+                           QTableWidgetItem(edit_number(ac.amount, 2) if ac.amount else ""))
         self.table.setItem(row, L_REASON, QTableWidgetItem(ac.reason))
 
     def remove_row(self) -> None:

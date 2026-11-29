@@ -32,16 +32,16 @@ from ..codes import (
 )
 from ..i18n import get_language, tr
 from ..model import AllowanceCharge, LineItem, to_decimal
-from ..pdf_render import fmt_money, fmt_number, fmt_rate
+from ..pdf_render import fmt_money, fmt_rate
 from .compat import emit
 from .line_allowances import LineAllowanceDialog, summary
-from .widgets import ALLOWANCE, CHARGE, make_combo, set_combo
+from .widgets import ALLOWANCE, CHARGE, edit_number, make_combo, set_combo
 
-COL_LABELS = ["Name *", "Description", "Item no.", "Qty", "Unit", "Net price", "VAT category",
-              "VAT %", "Allowance/charge", "Net amount"]
-(C_NAME, C_DESC, C_ID, C_QTY, C_UNIT, C_PRICE, C_CAT, C_RATE, C_AC,
+COL_LABELS = ["Name *", "Description", "Item no.", "Qty", "Unit", "Net price", "Per",
+              "VAT category", "VAT %", "Allowance/charge", "Net amount"]
+(C_NAME, C_DESC, C_ID, C_QTY, C_UNIT, C_PRICE, C_BASE, C_CAT, C_RATE, C_AC,
  C_NET) = range(len(COL_LABELS))
-NUMERIC = (C_QTY, C_PRICE, C_RATE)
+NUMERIC = (C_QTY, C_PRICE, C_BASE, C_RATE)
 INVALID = QBrush(QColor(255, 205, 205))
 NO_RATE = "–"   # shown instead of a rate for category O
 
@@ -58,17 +58,12 @@ def _parse(text: str) -> Decimal:
 
 
 def _number_text(value: Decimal) -> str:
-    return fmt_number(value, _lang())
+    return edit_number(value)
 
 
 def _price_text(value: Decimal) -> str:
     """Price with at least two decimals in the UI language, e.g. ``12,50`` / ``12.50``."""
-    sep = "," if _lang() == "de" else "."
-    text = _number_text(value)
-    if sep not in text:
-        return text + sep + "00"
-    whole, frac = text.split(sep)
-    return f"{whole}{sep}{frac:0<2}"
+    return edit_number(value, 2)
 
 
 def _category_combo(code: str) -> QComboBox:
@@ -261,14 +256,17 @@ class ItemsWidget(QWidget):
 
         self.table = QTableWidget(0, len(COL_LABELS))
         self.table.setHorizontalHeaderLabels([tr(c) for c in COL_LABELS])
+        self.table.horizontalHeaderItem(C_BASE).setToolTip(
+            tr("Base quantity (BT-149): the net price applies to this quantity, e.g. 100 for "
+               "a price per 100 percent"))
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(34)
         hdr = self.table.horizontalHeader()
         hdr.setSectionResizeMode(C_NAME, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(C_DESC, QHeaderView.ResizeMode.Stretch)
-        for c, w in ((C_ID, 75), (C_QTY, 60), (C_UNIT, 130), (C_PRICE, 95), (C_CAT, 225),
-                     (C_RATE, 55), (C_AC, 185), (C_NET, 105)):
+        for c, w in ((C_ID, 75), (C_QTY, 60), (C_UNIT, 130), (C_PRICE, 95), (C_BASE, 45),
+                     (C_CAT, 225), (C_RATE, 55), (C_AC, 185), (C_NET, 105)):
             self.table.setColumnWidth(c, w)
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.setMinimumHeight(180)
@@ -387,6 +385,7 @@ class ItemsWidget(QWidget):
         self.table.setItem(row, C_ID, QTableWidgetItem(item.item_id))
         self.table.setItem(row, C_QTY, _right(_number_text(item.quantity)))
         self.table.setItem(row, C_PRICE, _right(_price_text(item.unit_price)))
+        self.table.setItem(row, C_BASE, _right(_number_text(item.base_quantity)))
         self.table.setItem(row, C_RATE, _right(_number_text(item.vat_rate)))
         net = QTableWidgetItem()
         net.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
@@ -458,7 +457,8 @@ class ItemsWidget(QWidget):
         out = []
         for row in range(self.table.rowCount()):
             values = {}
-            for col, key in ((C_QTY, "quantity"), (C_PRICE, "unit_price"), (C_RATE, "vat_rate")):
+            for col, key in ((C_QTY, "quantity"), (C_PRICE, "unit_price"),
+                             (C_BASE, "base_quantity"), (C_RATE, "vat_rate")):
                 if col == C_RATE and self._text(row, col) == NO_RATE:  # category O: no rate
                     values[key] = Decimal("0")
                     continue

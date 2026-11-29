@@ -195,6 +195,9 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
                             "quantity for reductions).", where=where), fld)
         if item.quantity == 0:
             warn("BT-129", tr("{where}: quantity is 0.", where=where), fld)
+        if item.base_quantity <= 0:
+            err("BT-149", tr("{where}: the base quantity of the price must be greater than 0.",
+                             where=where), fld)
         if item.vat_category not in VAT_CATEGORIES:
             err("BT-151", tr("{where}: unknown VAT category “{category}”.",
                              where=where, category=item.vat_category), fld)
@@ -238,6 +241,28 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
     if totals.tax_basis_total < 0 and inv.type_code == "380":
         warn("AF-71", tr("The net total is negative – consider issuing a credit note instead."),
              "allowances_charges")
+
+    # Prepayment invoices deducted in a final invoice (BG-3, BT-113)
+    for n, pre in enumerate(inv.prepayments, start=1):
+        where = tr("Prepayment {n}", n=n)
+        fld = f"prepayments.{n - 1}"
+        if _blank(pre.number):
+            err("BT-25", tr("{where}: the invoice number is missing.", where=where), fld)
+        if pre.net_amount <= 0:
+            err("AF-90", tr("{where}: the net amount must be greater than 0.", where=where),
+                fld)
+        if pre.vat_category not in VAT_CATEGORIES:
+            err("AF-91", tr("{where}: unknown VAT category \u201c{category}\u201d.",
+                            where=where, category=pre.vat_category), fld)
+        elif pre.vat_category == "S" and pre.vat_rate <= 0:
+            err("AF-92", tr("{where}: category S requires a VAT rate greater than 0.",
+                            where=where), fld)
+        if pre.issue_date and pre.issue_date > inv.issue_date:
+            warn("AF-93", tr("{where}: the prepayment invoice is dated after this invoice.",
+                             where=where), fld)
+    if inv.prepayments and inv.type_code in ("381", "386"):
+        warn("AF-94", tr("Prepayments are usually deducted in a final invoice (type "
+                         "\u201cInvoice\u201d)."), "type_code")
 
     # Category-specific rules
     if "AE" in categories:
@@ -368,6 +393,10 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
 
     # XRechnung (BR-DE rules of KoSIT)
     if xr:
+        if inv.type_code == "386":
+            err("BR-DE-17", tr("XRechnung does not allow the type \u201cPrepayment "
+                               "invoice\u201d (386) – use \u201cPartial invoice\u201d (326)."),
+                "type_code")
         if _blank(inv.buyer_reference):
             err("BR-DE-15", tr("XRechnung: buyer reference / Leitweg-ID (BT-10) is missing."),
                 "buyer_reference")

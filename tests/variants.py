@@ -27,6 +27,7 @@ from autoferd.samples import (
     sample_de,
     sample_direct_debit,
     sample_en,
+    sample_final_invoice,
     sample_reverse_charge,
     sample_small_business,
     sample_xrechnung,
@@ -277,6 +278,38 @@ def small_business_line_discount() -> Invoice:
     return inv
 
 
+def xrechnung_final_invoice() -> Invoice:
+    inv = sample_final_invoice()
+    inv.profile = "XRECHNUNG"
+    inv.buyer_reference = "04011000-12345-34"
+    return inv
+
+
+def english_final_invoice() -> Invoice:
+    inv = sample_final_invoice()
+    inv.language = "en"
+    return inv
+
+
+def prepayment_invoice() -> Invoice:
+    inv = sample_final_invoice()
+    inv.type_code = "386"
+    inv.number = "AZ-19/26"
+    inv.prepayments = []
+    inv.items = [LineItem("Abschlag 2 – Drehbuchfassung", "", D("1"), "LS", D("35000"), "S",
+                          D("7"))]
+    return inv
+
+
+def xrechnung_prepayment_invoice() -> Invoice:
+    """XRechnung does not allow type 386 (BR-DE-17): prepayments are partial invoices."""
+    inv = prepayment_invoice()
+    inv.type_code = "326"
+    inv.profile = "XRECHNUNG"
+    inv.buyer_reference = "04011000-12345-34"
+    return inv
+
+
 VARIANTS: dict[str, Callable[[], Invoice]] = {
     "de-standard": sample_de,
     "at-standard": sample_at,
@@ -313,4 +346,9 @@ VARIANTS: dict[str, Callable[[], Invoice]] = {
     "xrechnung-line-discount": xrechnung_line_discount,
     "english-reduced-rate-line-discount": english_reduced_rate_line_discount,
     "small-business-line-discount": small_business_line_discount,
+    "final-invoice-prepayments": sample_final_invoice,
+    "xrechnung-final-invoice": xrechnung_final_invoice,
+    "english-final-invoice": english_final_invoice,
+    "prepayment-invoice-386": prepayment_invoice,
+    "xrechnung-prepayment-invoice-326": xrechnung_prepayment_invoice,
 }

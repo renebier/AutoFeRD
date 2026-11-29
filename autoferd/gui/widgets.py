@@ -42,6 +42,22 @@ ALLOWANCE = "allowance"
 CHARGE = "charge"
 
 
+def edit_number(value: Decimal, min_decimals: int = 0) -> str:
+    """Number for an input field in the UI language, **without** thousands separators.
+
+    Thousands separators would be ambiguous when the text is parsed again: German
+    ``1.000`` without a comma is read as 1.0 (see :func:`autoferd.model.to_decimal`).
+    """
+    text = format(Decimal(value).normalize(), "f")
+    if "." in text:
+        whole, frac = text.split(".")
+    else:
+        whole, frac = text, ""
+    frac = frac.ljust(min_decimals, "0")
+    sep = "," if get_language() == "de" else "."
+    return f"{whole}{sep}{frac}" if frac else whole
+
+
 def to_qdate(value: date) -> QDate:
     return QDate(value.year, value.month, value.day)
 

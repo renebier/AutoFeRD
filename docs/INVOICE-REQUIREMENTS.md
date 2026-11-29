@@ -42,6 +42,8 @@ Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](R
 | deliver-to address (BG-13) | ✅ |
 | preceding invoice reference (BT-25/26) for credit notes and corrections | ✅ |
 | prepaid amount (BT-113) | ✅ |
+| final invoice with prepayment invoices (BG-3 repeated, BT-113, deducted VAT per section 14(5) UStG) | ✅ listed on the PDF and as invoice note in the XML |
+| price base quantity (BT-149/150), unit percent (P1) | ✅ |
 | invoice note (BT-22), purchase order (BT-13), contract (BT-12) | ✅ |
 | item identifiers: seller's item number (BT-155) | ✅; buyer's item number, standard ID (GTIN), item attributes ❌ |
 | invoice period per line (BG-26), object identifier (BT-18), project reference (BT-11) | ❌ |
@@ -83,5 +85,5 @@ Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](R
 - updated small business note (tax exemption wording required since 2025)
 - Austrian small businesses without UID: warning instead of an error
 
-All new features are part of the compliance catalogue (`tests/variants.py`, 35 variants)
+All new features are part of the compliance catalogue (`tests/variants.py`, 40 variants)
 and pass Mustang (veraPDF + KoSIT) with 0 errors and 0 warnings.

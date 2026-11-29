@@ -328,3 +328,26 @@ def test_summary_texts(qapp):
     assert summary([], D("10")) == "–"
     assert summary([LineAllowanceCharge(True, amount=D("2.5"), reason="Fracht")], D("10")) == \
         "+2,50 € Fracht"
+
+
+@pytest.mark.parametrize("lang,value", [("de", "1000"), ("de", "1234.5"), ("en", "1000"),
+                                        ("en", "1234567.25")])
+def test_large_numbers_roundtrip(items, lang, value):
+    """Input fields must not use thousands separators: "1.000" would be read as 1 (de)."""
+    from autoferd.i18n import set_language
+
+    set_language(lang)
+    item = LineItem("x", quantity=D(value), unit_price=D(value), base_quantity=D(value))
+    items.set_items([item])
+    got = items.items()[0]
+    assert (got.quantity, got.unit_price, got.base_quantity) == (D(value),) * 3
+
+
+def test_edit_number_format():
+    from autoferd.gui.widgets import edit_number
+    from autoferd.i18n import set_language
+
+    assert edit_number(D("33750")) == "33750" and edit_number(D("33750"), 2) == "33750,00"
+    assert edit_number(D("12.5")) == "12,5" and edit_number(D("0.335"), 2) == "0,335"
+    set_language("en")
+    assert edit_number(D("1234.5"), 2) == "1234.50"
