@@ -25,6 +25,7 @@ Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](R
 | "Gutschrift" for self-billing | ✅ | ✅ | BT-3 = 389 | ❌ self-billing (type 389) not offered; credit note 381 is |
 | retention note for private recipients (section 14b UStG, construction services) | special cases | – | BT-22 | 🟡 via the free-text note |
 | small-amount invoice (DE ≤ EUR 250, AT ≤ EUR 400) | simplified | simplified | – | ✅ a full invoice is always created (allowed) |
+| company law details on business letters: managing directors / board, register court and number, supervisory board chair (DE: section 35a GmbHG, section 80 AktG, section 37a/125a HGB; AT: section 14 UGB) | company law | company law | BT-33, BT-30 | ✅ printed in the footer or at the top, BT-33 in the XML; warnings `AF-95`, `AF-96` |
 
 ## 2. EN 16931 / ZUGFeRD / XRechnung
 
@@ -82,8 +83,9 @@ Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](R
 - SEPA direct debit (BT-89 / BT-90 / BT-91) with creditor ID and IBAN validation
 - early payment discount (Skonto) in the structured XRechnung syntax `#SKONTO#TAGE=…#PROZENT=…#`
 - deliver-to address (BG-13)
+- company law details of the seller (managing directors, register court, supervisory board chair) in BT-33
 - updated small business note (tax exemption wording required since 2025)
 - Austrian small businesses without UID: warning instead of an error
 
-All new features are part of the compliance catalogue (`tests/variants.py`, 40 variants)
+All new features are part of the compliance catalogue (`tests/variants.py`, 42 variants)
 and pass Mustang (veraPDF + KoSIT) with 0 errors and 0 warnings.

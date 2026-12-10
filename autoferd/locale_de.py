@@ -549,8 +549,6 @@ GERMAN: dict[str, str] = {
     "Introduction": "Einleitung",
     "e.g. Kind regards\n{contact}": "z. B. Mit freundlichen Grüßen\n{contact}",
     "Closing text": "Schlusstext",
-    "e.g. Managing director: Erika Mustermann · Local court Berlin HRB 123456":
-        "z. B. Geschäftsführung: Erika Mustermann · Amtsgericht Berlin HRB 123456",
     "Additional footer line": "Zusätzliche Fußzeile",
     "Reset design": "Gestaltung zurücksetzen",
     "Choose accent colour": "Akzentfarbe wählen",
@@ -856,6 +854,43 @@ GERMAN: dict[str, str] = {
     "Export template": "Vorlage exportieren",
     "AutoFERD template (*.template.json *.vorlage.json *.json)":
         "AutoFERD-Vorlage (*.template.json *.vorlage.json *.json)",
+    # company law details (section 35a GmbHG, section 14 UGB)
+    "Management: {names}": "Geschäftsführung: {names}",
+    "Board: {names}": "Vorstand: {names}",
+    "Chair of the supervisory board: {name}": "Aufsichtsratsvorsitz: {name}",
+    "Register court: {court}": "Registergericht: {court}",
+    "Company register court: {court}": "Firmenbuchgericht: {court}",
+    "The managing directors (for an AG: the board members) are missing. Company law requires "
+    "them on invoices (section 35a GmbHG, section 80 AktG).":
+        "Die Geschäftsführer (bei einer AG: die Vorstandsmitglieder) fehlen. Das "
+        "Gesellschaftsrecht verlangt sie auf Rechnungen (§ 35a GmbHG, § 80 AktG).",
+    "Register court and register number (e.g. HRB) are required on invoices of registered "
+    "companies (section 35a GmbHG, section 37a HGB).":
+        "Registergericht und Registernummer (z. B. HRB) sind auf Rechnungen eingetragener "
+        "Unternehmen Pflicht (§ 35a GmbHG, § 37a HGB).",
+    "Austria: company register court and company register number (FN) are required on "
+    "invoices (section 14 UGB).":
+        "Österreich: Firmenbuchgericht und Firmenbuchnummer (FN) sind auf Rechnungen Pflicht "
+        "(§ 14 UGB).",
+    "Register court": "Registergericht",
+    "Managing directors / board": "Geschäftsführer / Vorstand",
+    "Chair of the supervisory board": "Aufsichtsratsvorsitz",
+    "Required on invoices of companies (section 35a GmbHG, section 80 AktG, section 14 UGB). "
+    "Printed on the invoice and written to BT-33.":
+        "Auf Rechnungen von Gesellschaften Pflicht (§ 35a GmbHG, § 80 AktG, § 14 UGB). Wird "
+        "auf die Rechnung gedruckt und in BT-33 geschrieben.",
+    "e.g. Amtsgericht Berlin-Charlottenburg / Handelsgericht Wien":
+        "z. B. Amtsgericht Berlin-Charlottenburg / Handelsgericht Wien",
+    "e.g. Erika Mustermann, Max Beispiel": "z. B. Erika Mustermann, Max Beispiel",
+    "only if there is a supervisory board": "nur wenn es einen Aufsichtsrat gibt",
+    "Print the company details (management, register court) as a block at the top instead "
+    "of in the footer":
+        "Firmenangaben (Geschäftsführung, Registergericht) als Block oben statt in der "
+        "Fußzeile drucken",
+    "The details are entered in the Seller tab.":
+        "Die Angaben werden im Reiter „Rechnungssteller“ eingetragen.",
+    "e.g. Our general terms and conditions apply.":
+        "z. B. Es gelten unsere Allgemeinen Geschäftsbedingungen.",
 }
 
 CATALOG = GERMAN

@@ -113,6 +113,16 @@ def test_lines_and_parties_visible(built):
     assert invoice.seller.name in text and invoice.buyer.name in text
 
 
+def test_company_details_visible(built):
+    """BT-33 (managing directors, register court) is printed exactly as the XML states it.
+    Wrapped lines are compared without line breaks and spaces."""
+    _, _, text, xml = built
+    legal = xml.findtext(".//ram:SellerTradeParty/ram:Description", namespaces=NS)
+    flat = "".join(text.split())
+    for statement in (legal or "").split(" · "):
+        assert "".join(statement.split()) in flat, statement
+
+
 def test_structured_discount_syntax(built):
     """BT-20 uses the XRechnung #SKONTO# syntax, each structured line ends with a line feed."""
     invoice, _, _, xml = built

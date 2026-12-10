@@ -41,6 +41,7 @@ headless Linux install `libegl1 libgl1 libxkbcommon0 libfontconfig1`.
 | `autoferd/pdf_render.py` | visual PDF in the **invoice language** |
 | `autoferd/pdfa.py` | PDF/A-3b and attachment |
 | `autoferd/validate.py` | own rules, XSD, Schematron, PDF validation |
+| `autoferd/legal.py` | company law details (managing directors, register court) for PDF and BT-33 |
 | `autoferd/codes.py` | code lists (labels are English source strings) |
 | `autoferd/i18n.py`, `autoferd/locale_de.py` | `tr()` and the German catalogue |
 | `autoferd/templates.py` | templates (parts), store, legacy migration |
@@ -72,6 +73,8 @@ headless Linux install `libegl1 libgl1 libxkbcommon0 libfontconfig1`.
 7. **PDF/A:** only embedded fonts (`pdf_render.FONT*`) – ReportLab tables and drawings
    default to Helvetica, so set `FONTNAME` on every `TableStyle` and draw graphics directly.
    `tests/unit/test_pdf_render.py::TestRender::test_only_embedded_fonts` catches mistakes.
+   Never truncate text on the PDF: wrap it with `pdf_render._wrap` and let the layout grow
+   (`TestNothingIsTruncated` in `tests/unit/test_legal.py` checks bounds and overlaps).
 8. **Security:** parse untrusted XML only with `validate.parse_xml`; escape user text in Qt
    rich text with `html.escape`; no network access and no telemetry.
 9. **Emit Qt signals with `autoferd.gui.compat.emit(signal)`**, never `signal.emit()`:
