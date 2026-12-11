@@ -22,6 +22,9 @@ def test_design_form_roundtrip(qapp):
     design = Design("#00707A", "Hallo {customer}", "Gruß\n{contact}", "Fußzeile")
     form.set_value(design)
     assert form.value() == design
+    design.legal_info_top = True
+    form.set_value(design)
+    assert form.legal_top.isChecked() and form.value() == design
 
 
 def test_design_form_color_validation_and_presets(qapp):

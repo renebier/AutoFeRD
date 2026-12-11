@@ -62,6 +62,8 @@ def _seller_de() -> Party:
         legal_id="HRB 123456 B",
         email="rechnung@muster-software.example",
         phone="+49 30 1234567",
+        managing_directors="Erika Mustermann, Max Beispiel",
+        register_court="Amtsgericht Berlin-Charlottenburg",
     )
 
 
@@ -120,6 +122,8 @@ def sample_at(today: date | None = None) -> Invoice:
             legal_id="FN 123456 a",
             email="office@alpen-consulting.example",
             phone="+43 1 2345678",
+            managing_directors="Johann Huber",
+            register_court="Handelsgericht Wien",
         ),
         buyer=Party(
             name="Tiroler Bau KG",

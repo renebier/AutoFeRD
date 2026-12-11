@@ -24,6 +24,7 @@ from .codes import (
 )
 from .design import is_valid_color
 from .i18n import tr
+from .legal import is_capital_company, is_registered_company
 from .logo import POSITIONS as LOGO_POSITIONS
 from .logo import LogoError, logo_png
 from .model import INVOICE_LANGUAGES, Invoice, Party
@@ -373,6 +374,23 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
             err("AT-11-j", tr("Austria: invoices above EUR 10,000 (gross) must state the "
                               "buyer's VAT ID (section 11(1) no. 3 lit. j UStG 1994)."),
                 "buyer.vat_id")
+
+    # Company law details on business letters (not part of section 14 UStG: warnings only)
+    if s.address.country == "DE" and is_capital_company(s.name) \
+            and _blank(s.managing_directors):
+        warn("AF-95", tr("The managing directors (for an AG: the board members) are missing. "
+                         "Company law requires them on invoices (section 35a GmbHG, "
+                         "section 80 AktG)."), "seller.managing_directors")
+    if s.address.country in ("DE", "AT") and is_registered_company(s.name) \
+            and (_blank(s.register_court) or _blank(s.legal_id)):
+        missing = "seller.register_court" if _blank(s.register_court) else "seller.legal_id"
+        if s.address.country == "AT":
+            text = tr("Austria: company register court and company register number (FN) are "
+                      "required on invoices (section 14 UGB).")
+        else:
+            text = tr("Register court and register number (e.g. HRB) are required on invoices "
+                      "of registered companies (section 35a GmbHG, section 37a HGB).")
+        warn("AF-96", text, missing)
 
     # Logo (visual invoice only)
     if inv.logo.present:

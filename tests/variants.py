@@ -310,6 +310,32 @@ def xrechnung_prepayment_invoice() -> Invoice:
     return inv
 
 
+def company_details_top_ag_board() -> Invoice:
+    """AG with board, supervisory board chair and register court as a block at the top
+    (section 80 AktG); long texts wrap instead of being cut off."""
+    inv = sample_de()
+    inv.seller.name = "Muster Software Holding AG"
+    inv.seller.managing_directors = ("Dr. Erika Mustermann (Vorsitzende), Max Beispiel, "
+                                     "Lena Beispiel")
+    inv.seller.supervisory_board_chair = "Prof. Dr. Hans Aufsicht"
+    inv.seller.legal_id = "HRB 987654 B"
+    inv.design.legal_info_top = True
+    inv.design.footer_note = ("Es gelten unsere Allgemeinen Geschäftsbedingungen in der zum "
+                              "Zeitpunkt des Vertragsschlusses gültigen Fassung, abrufbar "
+                              "unter muster.example/agb.")
+    return inv
+
+
+def xrechnung_company_details_english() -> Invoice:
+    """Company details (BT-33) in an English XRechnung."""
+    inv = sample_xrechnung()
+    inv.language = "en"
+    inv.seller.managing_directors = "Erika Mustermann"
+    inv.seller.register_court = "Amtsgericht Berlin-Charlottenburg"
+    inv.seller.legal_id = inv.seller.legal_id or "HRB 123456 B"
+    return inv
+
+
 VARIANTS: dict[str, Callable[[], Invoice]] = {
     "de-standard": sample_de,
     "at-standard": sample_at,
@@ -351,4 +377,6 @@ VARIANTS: dict[str, Callable[[], Invoice]] = {
     "english-final-invoice": english_final_invoice,
     "prepayment-invoice-386": prepayment_invoice,
     "xrechnung-prepayment-invoice-326": xrechnung_prepayment_invoice,
+    "company-details-top-ag": company_details_top_ag_board,
+    "xrechnung-company-details-en": xrechnung_company_details_english,
 }

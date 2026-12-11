@@ -32,6 +32,7 @@ GUI form / JSON ──► Invoice (model.py)
 | `autoferd/pdf_render.py` | visual invoice: letterhead (DIN 5008), line table, totals, VAT summary, payment block, GiroCode |
 | `autoferd/pdfa.py` | PDF/A-3b conversion: XMP with Factur-X extension schema, sRGB OutputIntent, `/AF`, `AFRelationship` |
 | `autoferd/validate.py` | own mandatory-field rules, XSD, Schematron (saxonche), validation of existing PDFs; XXE-safe parsing |
+| `autoferd/legal.py` | company law details of the seller (section 35a GmbHG, section 14 UGB): legal-form detection, text for the PDF and BT-33 |
 | `autoferd/payment_qr.py` | GiroCode / EPC QR payload and vector drawing |
 | `autoferd/logo.py` | logo import and normalisation to a PDF/A-friendly PNG |
 | `autoferd/design.py` | accent colour, placeholders such as `{customer}` |
