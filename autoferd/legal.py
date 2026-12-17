@@ -19,15 +19,39 @@ from .model import Party
 
 _NOT_LETTER = r"(?<![^\W\d_])"
 _END = r"(?![^\W\d_])"
+# GmbH in any spelling: GmbH, gGmbH, GMBH, Gmbh, mbH, m.b.H., Ges.m.b.H., GesmbH
+_GMBH = r"(?i:g?gmbh|(?:ges\.?\s?)?m\.?\s?b\.?\s?h\.?)"
+# AG and SE are also ordinary words or abbreviations ("SE Consulting", "Hof AG-Nord"):
+# they count only at the end of the name, before "& Co.", a comma or a parenthesis
+_AG_SE = r"(?:AG|SE)(?=\s*(?:$|&|,|\())"
+_CAPITAL = _GMBH + r"|UG|KGaA|FlexCo|FlexKapG|" + _AG_SE
 
 # legal forms whose managing directors / board members must be stated
-CAPITAL_COMPANY = re.compile(_NOT_LETTER + r"(g?GmbH|mbH|UG|AG|KGaA|SE|FlexCo|FlexKapG)" + _END)
-# legal forms led by a board (Vorstand) instead of managing directors
-BOARD_LED = re.compile(_NOT_LETTER + r"(AG|SE)" + _END)
+CAPITAL_COMPANY = re.compile(_NOT_LETTER + "(" + _CAPITAL + ")" + _END)
+# legal forms led by a board (Vorstand) instead of managing directors: an AG or SE itself
+# ("Muster AG", "Muster SE (Deutschland)"), not a partnership "Muster AG & Co. KG"
+BOARD_LED = re.compile(_NOT_LETTER + r"(AG|SE)(?=\s*(?:$|,|\())")
 # legal forms that are entered in the commercial register
 REGISTERED = re.compile(
-    _NOT_LETTER + r"(g?GmbH|mbH|UG|AG|KGaA|SE|FlexCo|FlexKapG|KG|OHG|OG|e\.\s?K\.|"
-    r"e\.\s?Kfm\.|e\.\s?Kfr\.|e\.\s?U\.)" + _END)
+    _NOT_LETTER + "(" + _CAPITAL + r"|KG|OHG|OG|e\.\s?K\.|e\.\s?Kfm\.|e\.\s?Kfr\.|"
+    r"e\.\s?U\.)" + _END)
+
+# Before the company law fields existed, the details were typed into the free footer line.
+# These patterns recognise such a footer line, so the check can point to the new fields.
+FOOTER_DIRECTORS = re.compile(
+    r"gesch(?:ä|ae)ftsf(?:ü|ue)hr|managing director|\bmanagement\b|\bvorstand|\bboard\b|"
+    r"\bGF\s*:", re.IGNORECASE)
+FOOTER_REGISTER = re.compile(
+    r"registergericht|amtsgericht|handelsgericht|landesgericht|firmenbuch|register court|"
+    r"commercial register|handelsregister|\bHR[AB]\b|\bFN\s?\d", re.IGNORECASE)
+
+
+def footer_names_directors(text: str) -> bool:
+    return bool(FOOTER_DIRECTORS.search(text))
+
+
+def footer_names_register(text: str) -> bool:
+    return bool(FOOTER_REGISTER.search(text))
 
 
 def is_capital_company(name: str) -> bool:

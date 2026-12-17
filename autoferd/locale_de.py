@@ -872,6 +872,20 @@ GERMAN: dict[str, str] = {
     "invoices (section 14 UGB).":
         "Österreich: Firmenbuchgericht und Firmenbuchnummer (FN) sind auf Rechnungen Pflicht "
         "(§ 14 UGB).",
+    "The additional footer line seems to name the managing directors. Enter them in the "
+    "Seller tab instead: then they are also written to the XML (BT-33).":
+        "Die zusätzliche Fußzeile scheint die Geschäftsführer zu nennen. Tragen Sie sie "
+        "stattdessen im Reiter Rechnungssteller ein: dann stehen sie auch im XML (BT-33).",
+    "The additional footer line seems to contain the register details. Enter register court "
+    "and register number in the Seller tab instead: then they are also written to the XML "
+    "(BT-33).":
+        "Die zusätzliche Fußzeile scheint die Registerangaben zu enthalten. Tragen Sie "
+        "Registergericht und Registernummer stattdessen im Reiter Rechnungssteller ein: dann "
+        "stehen sie auch im XML (BT-33).",
+    "The additional footer line repeats company details from the Seller tab, so they are "
+    "printed twice. Remove them from the footer line.":
+        "Die zusätzliche Fußzeile wiederholt Firmenangaben aus dem Reiter Rechnungssteller, sie "
+        "stehen also doppelt auf der Rechnung. Entfernen Sie sie aus der Fußzeile.",
     "Register court": "Registergericht",
     "Managing directors / board": "Geschäftsführer / Vorstand",
     "Chair of the supervisory board": "Aufsichtsratsvorsitz",

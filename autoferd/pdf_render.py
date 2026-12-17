@@ -419,6 +419,7 @@ TOP_BLOCK_W = 80 * mm                     # right-hand sender block (address, co
 
 def _header_layout(invoice: Invoice) -> _Header:
     """Positions of all texts on top of page 1. Long texts wrap; nothing is truncated."""
+    _register_fonts()                       # text widths need the embedded fonts
     s = invoice.seller
     lang = invoice.language
     right_edge = PAGE_W - RIGHT
@@ -459,7 +460,7 @@ def _header_layout(invoice: Invoice) -> _Header:
             for part in _wrap(statement, FONT, 7.5, block_w):
                 texts.append(_Text(right_edge, y, part, FONT, 7.5, GREY, "right"))
                 y -= 3.3 * mm
-    sender_bottom = y + line_step   # baseline of the last line of the sender block
+    sender_bottom = texts[-1].y if texts else line_y   # last baseline of the sender block
 
     # address field (DIN 5008 form B: 45 mm from the top, 20 mm from the left)
     top = PAGE_H - 45 * mm
@@ -491,11 +492,6 @@ def _header_layout(invoice: Invoice) -> _Header:
 
     depth = PAGE_H - min(address_bottom, info_bottom) + 3 * mm
     return _Header(texts, logo, top - 6 * mm, max(depth, 85 * mm) + 8 * mm)
-
-
-def _content_top(invoice: Invoice) -> float:
-    """Top of the content on page 1: below the address field and info block (min. 85 mm)."""
-    return _header_layout(invoice).content_top
 
 
 def _draw_texts(canvas, texts: list[_Text], accent) -> None:
@@ -534,6 +530,7 @@ class _Footer:
 
 def _footer_layout(invoice: Invoice) -> _Footer:
     """Footer of every page. It grows upwards with its content; nothing is truncated."""
+    _register_fonts()
     s, bank = invoice.seller, invoice.bank
     lang = invoice.language
 

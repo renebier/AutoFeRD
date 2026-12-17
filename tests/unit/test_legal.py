@@ -41,9 +41,25 @@ def codes(invoice: Invoice) -> dict:
 class TestLegalForms:
     @pytest.mark.parametrize("name", ["Muster GmbH", "Muster gGmbH", "Muster UG "
                                       "(haftungsbeschränkt)", "Beispiel AG", "Muster SE",
-                                      "Muster GmbH & Co. KG", "Muster KGaA", "Alpen FlexCo"])
+                                      "Muster GmbH & Co. KG", "Muster KGaA", "Alpen FlexCo",
+                                      "MUSTER GMBH", "Muster Gmbh", "Alpen Ges.m.b.H.",
+                                      "Alpen GesmbH", "Alpen Gesellschaft m.b.H.",
+                                      "Beispiel AG & Co. KG", "Beispiel SE (Deutschland)"])
     def test_capital_companies(self, name):
         assert is_capital_company(name) and is_registered_company(name)
+
+    @pytest.mark.parametrize("name", ["SE Consulting Muster", "Hof AG-Nord Lieferdienst",
+                                      "AG Beispiel Verlag", "GmbHaus Muster"])
+    def test_ag_and_se_only_as_legal_form(self, name):
+        assert not is_registered_company(name)
+
+    @pytest.mark.parametrize("name, board", [("Beispiel AG", True), ("Beispiel SE", True),
+                                             ("Beispiel AG, Niederlassung Wien", True),
+                                             ("Beispiel AG & Co. KG", False),
+                                             ("Muster GmbH", False)])
+    def test_board_led(self, name, board):
+        parts = legal_info_parts(Party(name, managing_directors="Max Muster"), "en")
+        assert parts == [("Board: " if board else "Management: ") + "Max Muster"]
 
     @pytest.mark.parametrize("name", ["Tiroler Bau KG", "Meier OHG", "Hans Meier e.K.",
                                       "Schmidt e. Kfm.", "Huber e.U."])
@@ -150,6 +166,29 @@ class TestValidation:
         inv.seller.managing_directors = inv.seller.register_court = ""
         found = codes(inv)
         assert "AF-95" not in found and "UGB" in found["AF-96"].message
+
+    def test_old_footer_line_points_to_the_seller_fields(self):
+        # older invoices and templates carry the details in the free footer line
+        inv = sample_de()
+        inv.seller.managing_directors = inv.seller.register_court = ""
+        inv.design.footer_note = ("Geschäftsführer: Erika Mustermann · Amtsgericht Berlin "
+                                  "HRB 123456 B")
+        found = codes(inv)
+        assert "footer line" in found["AF-95"].message
+        assert "footer line" in found["AF-96"].message
+        assert "AF-97" not in found
+
+    def test_details_in_footer_and_seller_tab_are_printed_twice(self):
+        inv = sample_de()
+        inv.design.footer_note = "Geschäftsführung: Erika Mustermann, Max Beispiel"
+        finding = codes(inv)["AF-97"]
+        assert finding.level == WARNING and finding.field == "design.footer_note"
+
+    @pytest.mark.parametrize("footer", ["", "Es gelten unsere AGB.", "Thank you!"])
+    def test_ordinary_footer_line_is_fine(self, footer):
+        inv = sample_de()
+        inv.design.footer_note = footer
+        assert "AF-97" not in codes(inv)
 
     def test_sole_trader_and_other_countries_not_checked(self):
         inv = sample_de()

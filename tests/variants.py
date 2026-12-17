@@ -187,7 +187,7 @@ def design_and_left_logo() -> Invoice:
                          width_mm=D("60"))
     inv.design = Design("#00707A", "Sehr geehrte Damen und Herren der {customer},",
                         "Mit freundlichen Grüßen\n{contact}",
-                        "Geschäftsführung: Erika Mustermann · HRB 123456 B")
+                        "Es gelten unsere AGB: muster.example/agb")
     return inv
 
 

@@ -25,7 +25,7 @@ Legend: ✅ supported · 🟡 partly / manual · ❌ not yet (see [ROADMAP.md](R
 | "Gutschrift" for self-billing | ✅ | ✅ | BT-3 = 389 | ❌ self-billing (type 389) not offered; credit note 381 is |
 | retention note for private recipients (section 14b UStG, construction services) | special cases | – | BT-22 | 🟡 via the free-text note |
 | small-amount invoice (DE ≤ EUR 250, AT ≤ EUR 400) | simplified | simplified | – | ✅ a full invoice is always created (allowed) |
-| company law details on business letters: managing directors / board, register court and number, supervisory board chair (DE: section 35a GmbHG, section 80 AktG, section 37a/125a HGB; AT: section 14 UGB) | company law | company law | BT-33, BT-30 | ✅ printed in the footer or at the top, BT-33 in the XML; warnings `AF-95`, `AF-96` |
+| company law details on business letters: managing directors / board, register court and number, supervisory board chair (DE: section 35a GmbHG, section 80 AktG, section 37a/125a HGB; AT: section 14 UGB) | company law | company law | BT-33, BT-30 | ✅ printed in the footer or at the top, BT-33 in the XML; warnings `AF-95`, `AF-96`, `AF-97` (details still in the free footer line) |
 
 ## 2. EN 16931 / ZUGFeRD / XRechnung
 

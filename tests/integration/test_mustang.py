@@ -84,7 +84,7 @@ def test_custom_design_pdfa_valid(mustang_jar, tmp_path):
     inv = sample_at()
     inv.design = Design("#C8641E", "Sehr geehrte Damen und Herren der {customer},",
                         "Mit freundlichen Grüßen\n{contact}",
-                        "Geschäftsführung: Johann Huber · FN 123456 a")
+                        "Es gelten unsere AGB · muster.example/agb")
     pdf = tmp_path / "design.pdf"
     build_to_file(inv, pdf)
     code, report = run_mustang(mustang_jar, pdf)

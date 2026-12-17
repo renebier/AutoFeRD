@@ -24,7 +24,13 @@ from .codes import (
 )
 from .design import is_valid_color
 from .i18n import tr
-from .legal import is_capital_company, is_registered_company
+from .legal import (
+    footer_names_directors,
+    footer_names_register,
+    is_capital_company,
+    is_registered_company,
+    legal_info_parts,
+)
 from .logo import POSITIONS as LOGO_POSITIONS
 from .logo import LogoError, logo_png
 from .model import INVOICE_LANGUAGES, Invoice, Party
@@ -375,22 +381,41 @@ def check_fields(inv: Invoice, totals: Totals | None = None) -> list[Finding]:
                               "buyer's VAT ID (section 11(1) no. 3 lit. j UStG 1994)."),
                 "buyer.vat_id")
 
-    # Company law details on business letters (not part of section 14 UStG: warnings only)
+    # Company law details on business letters (not part of section 14 UStG: warnings only).
+    # Older invoices and templates may still carry them in the free footer line.
+    footer = inv.design.footer_note
+    old_directors, old_register = footer_names_directors(footer), footer_names_register(footer)
     if s.address.country == "DE" and is_capital_company(s.name) \
             and _blank(s.managing_directors):
-        warn("AF-95", tr("The managing directors (for an AG: the board members) are missing. "
-                         "Company law requires them on invoices (section 35a GmbHG, "
-                         "section 80 AktG)."), "seller.managing_directors")
+        if old_directors:
+            text = tr("The additional footer line seems to name the managing directors. Enter "
+                      "them in the Seller tab instead: then they are also written to the XML "
+                      "(BT-33).")
+        else:
+            text = tr("The managing directors (for an AG: the board members) are missing. "
+                      "Company law requires them on invoices (section 35a GmbHG, "
+                      "section 80 AktG).")
+        warn("AF-95", text, "seller.managing_directors")
     if s.address.country in ("DE", "AT") and is_registered_company(s.name) \
             and (_blank(s.register_court) or _blank(s.legal_id)):
         missing = "seller.register_court" if _blank(s.register_court) else "seller.legal_id"
-        if s.address.country == "AT":
+        if old_register:
+            text = tr("The additional footer line seems to contain the register details. Enter "
+                      "register court and register number in the Seller tab instead: then they "
+                      "are also written to the XML (BT-33).")
+        elif s.address.country == "AT":
             text = tr("Austria: company register court and company register number (FN) are "
                       "required on invoices (section 14 UGB).")
         else:
             text = tr("Register court and register number (e.g. HRB) are required on invoices "
                       "of registered companies (section 35a GmbHG, section 37a HGB).")
         warn("AF-96", text, missing)
+    printed = legal_info_parts(s, inv.language)
+    if printed and ((old_directors and not _blank(s.managing_directors))
+                    or (old_register and not _blank(s.register_court))):
+        warn("AF-97", tr("The additional footer line repeats company details from the Seller "
+                         "tab, so they are printed twice. Remove them from the footer line."),
+             "design.footer_note")
 
     # Logo (visual invoice only)
     if inv.logo.present:

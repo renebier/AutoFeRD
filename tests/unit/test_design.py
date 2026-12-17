@@ -72,12 +72,12 @@ def test_design_texts_in_pdf(invoice):
         accent_color="#B41E2D",
         intro_text="Sehr geehrte Damen und Herren der {customer},",
         closing_text="Mit freundlichen Grüßen\n{contact}",
-        footer_note="Geschäftsführung: Erika Mustermann",
+        footer_note="Es gelten unsere AGB · muster.example/agb",
     )
     text = pdf_text(render_pdf(invoice))
     assert "Sehr geehrte Damen und Herren der Beispiel Handel AG," in text
     assert "Mit freundlichen Grüßen" in text and "Erika Mustermann" in text
-    assert "Geschäftsführung: Erika Mustermann" in text
+    assert "Es gelten unsere AGB · muster.example/agb" in text
 
 
 def test_accent_color_used_in_content_stream(invoice):
