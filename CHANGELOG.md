@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
 - nothing on the visual invoice is truncated any more: letterhead, address field,
   information block, footer, later-page header and totals labels wrap long texts, and the
   footer grows upwards when it needs more room
+- the footer no longer prints the note "E-invoice according to ZUGFeRD 2.5 / Factur-X 1.09
+  … The embedded structured data is authoritative": no law or standard requires it, and the
+  embedded XML and the PDF/A metadata already identify the format
 
 ### Upgrading
 - if you typed the managing directors or the register court into the additional footer line

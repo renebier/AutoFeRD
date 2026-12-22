@@ -132,10 +132,6 @@ GERMAN: dict[str, str] = {
     "Tel. {phone}": "Tel. {phone}",
     "VAT ID: {vat_id}": "USt-IdNr.: {vat_id}",
     "Tax no.: {number}": "St.-Nr.: {number}",
-    "E-invoice according to ZUGFeRD 2.5 / Factur-X 1.09 (profile {profile}). The embedded "
-    "structured data is authoritative.":
-        "E-Rechnung nach ZUGFeRD 2.5 / Factur-X 1.09 (Profil {profile}). Maßgeblich sind die "
-        "eingebetteten strukturierten Daten.",
     "Page {n}": "Seite {n}",
     "Pos.": "Pos",
     "Description": "Beschreibung",

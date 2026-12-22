@@ -51,7 +51,6 @@ from .codes import (
     PAYMENT_MEANS,
     PAYMENT_MEANS_DIRECT_DEBIT,
     PAYMENT_MEANS_NEED_IBAN,
-    PROFILES,
     TAX_TYPE_LABEL,
     UNITS,
     VAT_ABBREVIATIONS,
@@ -518,7 +517,7 @@ def _draw_letterhead(canvas, invoice: Invoice, header: _Header, styles) -> None:
 
 
 FOOTER_SIZE, FOOTER_STEP = 6.8, 3.2 * mm
-NOTICE_SIZE, NOTICE_STEP = 6.5, 2.9 * mm
+PAGE_NO_SIZE = 6.5
 
 
 @dataclass
@@ -539,14 +538,8 @@ def _footer_layout(invoice: Invoice) -> _Footer:
 
     total_w = PAGE_W - LEFT - RIGHT
     texts: list[_Text] = []
-    profile = PROFILES[invoice.profile]["xmp_level"]
-    notice = _wrap(t("E-invoice according to ZUGFeRD 2.5 / Factur-X 1.09 (profile "
-                     "{profile}). The embedded structured data is authoritative.",
-                     profile=profile), FONT_ITALIC, NOTICE_SIZE, total_w - 22 * mm)
-    top = 9 * mm + (len(notice) - 1) * NOTICE_STEP
-    for i, line in enumerate(notice):
-        texts.append(_Text(LEFT, top - i * NOTICE_STEP, line, FONT_ITALIC, NOTICE_SIZE))
-    cursor = top + 4 * mm
+    # the page number sits at 9 mm; everything else stacks above it
+    cursor = 13 * mm
 
     # full-width lines, from the bottom up: footer note, company law details
     blocks = [fill_placeholders(invoice.design.footer_note.strip(), invoice)]
@@ -597,7 +590,7 @@ def _draw_footer(canvas, invoice: Invoice, footer: _Footer, styles) -> None:
     canvas.setLineWidth(0.6)
     canvas.line(LEFT, footer.rule_y, PAGE_W - RIGHT, footer.rule_y)
     _draw_texts(canvas, footer.texts, styles["accent_color"])
-    canvas.setFont(FONT_ITALIC, NOTICE_SIZE)
+    canvas.setFont(FONT_ITALIC, PAGE_NO_SIZE)
     canvas.setFillColor(GREY)
     canvas.drawRightString(PAGE_W - RIGHT, 9 * mm,
                            tr("Page {n}", invoice.language, n=canvas.getPageNumber()))

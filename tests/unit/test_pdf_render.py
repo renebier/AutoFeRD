@@ -80,6 +80,14 @@ class TestRender:
         data = render_pdf(invoice)
         assert data.startswith(b"%PDF-")
 
+    @pytest.mark.parametrize("lang", ["de", "en"])
+    def test_no_e_invoice_format_notice(self, invoice, lang):
+        # no law or standard asks for a printed note about the format: the embedded XML and
+        # the PDF/A metadata identify a ZUGFeRD / Factur-X invoice
+        invoice.language = lang
+        text = pdf_text(render_pdf(invoice))
+        assert "ZUGFeRD" not in text and "Factur-X" not in text
+
     def test_contains_key_information(self, invoice):
         text = pdf_text(render_pdf(invoice))
         for expected in ["Rechnung Nr. RE-2026-0001", "Beispiel Handel AG", "27.11.2026",
@@ -303,7 +311,7 @@ class TestEnglishInvoice:
                          "Note: Reverse charge: the recipient of the service is liable for VAT",
                          "Please transfer €2,330.00 by 2026-12-27 to the following account",
                          "Payment terms: Payable within 30 days without deduction.",
-                         "E-invoice according to ZUGFeRD 2.5", "Page 1", "piece", "hour"]:
+                         "Page 1", "piece", "hour"]:
             assert expected in text, expected
         for german in ("Rechnung", "Gesamtbetrag", "Seite", "Hinweis"):
             assert german not in text, german
