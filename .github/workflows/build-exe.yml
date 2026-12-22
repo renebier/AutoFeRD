@@ -3,6 +3,9 @@
 #   Linux:   AutoFERD and autoferd-cli
 # Every program is tested before upload (CLI run and GUI self-test).
 # For tags "v*" the complete CI runs as well, then a GitHub release is created.
+# A manual run with "release_tag" (e.g. v0.1.0) does the same and creates the tag itself on
+# the commit that was built (start the run on main to release main). The run fails if the
+# tag already exists, so packages and tag always belong to the same commit.
 name: Build EXE
 
 on:
@@ -11,6 +14,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Create a GitHub release with this tag (e.g. v0.1.0); empty = build only"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -21,12 +29,13 @@ concurrency:
 
 env:
   PYTHONUTF8: "1"
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || '' }}
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
 jobs:
   verify:
     name: Full verification (releases only)
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v')
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -115,21 +124,32 @@ jobs:
 
   release:
     name: GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v')
     needs: [verify, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Refuse an existing tag (manual runs)
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag ${RELEASE_TAG} already exists; a manual run only creates new tags."
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Create archives
         run: |
           cd artifacts
-          for d in AutoFERD-*; do (cd "$d" && zip -r -9 "../../$d-${GITHUB_REF_NAME}.zip" .); done
+          for d in AutoFERD-*; do (cd "$d" && zip -r -9 "../../$d-${RELEASE_TAG}.zip" .); done
           ls -la ..
       - uses: softprops/action-gh-release@v2
         with:
           files: AutoFERD-*.zip
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true

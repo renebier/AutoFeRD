@@ -468,6 +468,7 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
         self.tabs.addTab(_scroll(page), tr("5 · Design"))
         self._field_map["design.accent_color"] = (TAB_DESIGN, self.design_form.color_edit)
+        self._field_map["design.footer_note"] = (TAB_DESIGN, self.design_form.footer)
 
     def _build_check_tab(self) -> None:
         page = QWidget()

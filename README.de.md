@@ -15,7 +15,7 @@ im übrigen Euro-Raum angenommen.
 
 - ✅ **ZUGFeRD 2.5.2 = Factur-X 1.09.2**, Profile **EN 16931** und **XRECHNUNG 3.0**
 - ✅ **Prüfung vor dem Export**: Pflichtangaben (Deutschland, Österreich, XRechnung), XSD und EN-16931-Schematron
-- ✅ **PDF/A-3b** mit veraPDF geprüft, XML mit den KoSIT-Regeln – 0 Fehler, 0 Warnungen bei 40 Testrechnungen
+- ✅ **PDF/A-3b** mit veraPDF geprüft, XML mit den KoSIT-Regeln – 0 Fehler, 0 Warnungen bei 42 Testrechnungen
 - ✅ läuft **offline** unter Windows, macOS und Linux – ohne Konto, ohne Cloud
 - ✅ Oberfläche auf Deutsch und Englisch, Rechnungen auf Deutsch oder Englisch
 - ✅ [MIT-Lizenz](LICENSE) – auch für die gewerbliche Nutzung kostenlos
@@ -33,6 +33,8 @@ im übrigen Euro-Raum angenommen.
 - **Standard-Steuersatz** (z. B. 7 % für Bücher) für neue Positionen, per Klick auf alle Positionen anwendbar und in Vorlagen gespeichert
 - **Skonto** in der strukturierten XRechnung-Syntax `#SKONTO#`
 - **Zahlungsarten:** SEPA-Überweisung mit **GiroCode** (QR-Code für Banking-Apps), **SEPA-Lastschrift** mit Mandatsreferenz und Gläubiger-ID, bar, Karte
+- **Firmenangaben nach Gesellschaftsrecht:** Geschäftsführung bzw. Vorstand, Registergericht, Aufsichtsratsvorsitz – in der Fußzeile oder per Häkchen als Block oben, auch im XML (BT-33); Warnung, wenn sie bei GmbH, UG, AG, KG, e.K. … fehlen
+- **Nichts wird abgeschnitten:** lange Namen, Adressen, Referenzen und Fußzeilen werden umbrochen, die Fußzeile wächst mit
 - **Abweichende Lieferanschrift**, Leistungsdatum oder -zeitraum, Bestell-, Vertrags- und Käuferreferenz (Leitweg-ID), Anzahlungen
 - **Rechnungssprache Deutsch oder Englisch**, unabhängig von der Sprache der Oberfläche
 - **Vorlagen** für wiederkehrende Rechnungen, **Standardvorlage**, Import/Export

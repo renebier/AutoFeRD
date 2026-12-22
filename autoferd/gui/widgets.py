@@ -117,6 +117,10 @@ class OptionalDate(QWidget):
             self.edit.setDate(to_qdate(value))
 
 
+# company law details of the seller (seller form only)
+LEGAL_FIELDS = ("register_court", "managing_directors", "supervisory_board_chair")
+
+
 class PartyForm(QGroupBox):
     """Input of a party (seller or buyer)."""
 
@@ -170,6 +174,15 @@ class PartyForm(QGroupBox):
                  tr("BT-32 – alternative to the VAT ID (Germany)"))
         line("legal_id", tr("Register number"), tr("e.g. HRB 12345 B / FN 123456 a"),
              "BT-30 / BT-47")
+        if seller:
+            legal_tip = tr("Required on invoices of companies (section 35a GmbHG, section 80 "
+                           "AktG, section 14 UGB). Printed on the invoice and written to BT-33.")
+            line("register_court", tr("Register court"),
+                 tr("e.g. Amtsgericht Berlin-Charlottenburg / Handelsgericht Wien"), legal_tip)
+            line("managing_directors", tr("Managing directors / board"),
+                 tr("e.g. Erika Mustermann, Max Beispiel"), legal_tip)
+            line("supervisory_board_chair", tr("Chair of the supervisory board"),
+                 tr("only if there is a supervisory board"), legal_tip)
         line("party_id", tr("Supplier no.") if seller else tr("Customer number"), "",
              tr("BT-29 / BT-46 – identifier of the party"))
         line("email", tr("E-mail (XRechnung *)"), tr("invoice@company.example"),
@@ -189,6 +202,7 @@ class PartyForm(QGroupBox):
             tax_number=f["tax_number"].text() if "tax_number" in f else "",
             legal_id=f["legal_id"].text(), email=f["email"].text(),
             phone=f["phone"].text() if "phone" in f else "",
+            **{key: f[key].text() for key in LEGAL_FIELDS if key in f},
         )
 
     def set_value(self, p: Party) -> None:
@@ -208,6 +222,9 @@ class PartyForm(QGroupBox):
         f["email"].setText(p.email)
         if "phone" in f:
             f["phone"].setText(p.phone)
+        for key in LEGAL_FIELDS:
+            if key in f:
+                f[key].setText(getattr(p, key))
 
 
 class DeliveryAddressForm(QGroupBox):
@@ -444,8 +461,7 @@ class DesignForm(QWidget):
         self.closing.setMaximumHeight(80)
         form.addRow(tr("Closing text"), self.closing)
         self.footer = QLineEdit()
-        self.footer.setPlaceholderText(tr("e.g. Managing director: Erika Mustermann · "
-                                          "Local court Berlin HRB 123456"))
+        self.footer.setPlaceholderText(tr("e.g. Our general terms and conditions apply."))
         form.addRow(tr("Additional footer line"), self.footer)
         entries = [f"<b>{k}</b> {escape(tr(v))}" for k, v in PLACEHOLDERS.items()]
         # fixed lines instead of word wrap: Qt would otherwise overestimate the height
@@ -454,6 +470,12 @@ class DesignForm(QWidget):
         help_text.setObjectName("Hint")
         form.addRow("", help_text)
         lay.addWidget(text_box)
+
+        self.legal_top = QCheckBox(tr("Print the company details (management, register court) "
+                                      "as a block at the top instead of in the footer"))
+        self.legal_top.setToolTip(tr("The details are entered in the Seller tab."))
+        self.legal_top.toggled.connect(self.changed)
+        lay.addWidget(self.legal_top)
 
         self.payment_qr = QCheckBox(tr("Print GiroCode (QR code for banking apps) on SEPA "
                                        "credit transfer invoices"))
@@ -478,7 +500,8 @@ class DesignForm(QWidget):
                       intro_text=self.intro.toPlainText(),
                       closing_text=self.closing.toPlainText(),
                       footer_note=self.footer.text(),
-                      payment_qr=self.payment_qr.isChecked())
+                      payment_qr=self.payment_qr.isChecked(),
+                      legal_info_top=self.legal_top.isChecked())
 
     def set_value(self, design: Design) -> None:
         self.color_edit.setText(design.accent_color)
@@ -486,6 +509,7 @@ class DesignForm(QWidget):
         self.closing.setPlainText(design.closing_text)
         self.footer.setText(design.footer_note)
         self.payment_qr.setChecked(design.payment_qr)
+        self.legal_top.setChecked(design.legal_info_top)
 
     def choose_color(self) -> None:
         current = QColor(self.color_edit.text()) if is_valid_color(self.color_edit.text()) \

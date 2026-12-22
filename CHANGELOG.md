@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- company law details of the seller: managing directors (or board for an AG), register court
+  and chair of the supervisory board (section 35a GmbHG, section 80 AktG, section 14 UGB);
+  printed in the footer or, with a check box in the Design tab, as a block at the top, and
+  written to BT-33 (seller additional legal information) in the XML
+- warnings AF-95 (managing directors missing) and AF-96 (register court or number missing)
+  for companies whose name shows a registered legal form (GmbH, Ges.m.b.H., UG, AG, KG,
+  e.K., …); AF-97 when the additional footer line repeats these details
+- a manual "Build EXE" run with `release_tag` creates the tag on the built commit and the
+  GitHub release; it fails if the tag already exists
+
+### Changed
+- nothing on the visual invoice is truncated any more: letterhead, address field,
+  information block, footer, later-page header and totals labels wrap long texts, and the
+  footer grows upwards when it needs more room
+- the footer no longer prints the note "E-invoice according to ZUGFeRD 2.5 / Factur-X 1.09
+  … The embedded structured data is authoritative": no law or standard requires it, and the
+  embedded XML and the PDF/A metadata already identify the format
+
+### Upgrading
+- if you typed the managing directors or the register court into the additional footer line
+  (Design tab), move them to the new fields in the Seller tab: then they are also written to
+  the XML and are not printed twice. AF-95, AF-96 and AF-97 point this out
+
 ## [0.1.0] – 2026-11-29
 
 First public release: ZUGFeRD 2.5.2 / Factur-X 1.09.2 EN 16931 and XRECHNUNG invoices as

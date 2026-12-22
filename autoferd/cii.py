@@ -13,6 +13,7 @@ from lxml import etree
 
 from .calc import Totals, compute, effective_rate, line_ac_amount, line_base, line_net, q2
 from .codes import BUSINESS_PROCESS_PEPPOL, PAYMENT_MEANS_DIRECT_DEBIT, PROFILES, TAX_TYPE_CODE
+from .legal import legal_info_text
 from .model import AllowanceCharge, Invoice, LineAllowanceCharge, Party
 
 NS = {
@@ -154,7 +155,8 @@ def build_xml(invoice: Invoice, totals: Totals | None = None) -> bytes:
     _party(agr, "ram:SellerTradeParty", invoice.seller, seller=True,
            with_contact=invoice.profile == "XRECHNUNG" or _has_text(
                invoice.seller.contact_name, invoice.seller.phone),
-           omit_vat_id=has_category_o)
+           omit_vat_id=has_category_o,
+           legal_text=legal_info_text(invoice.seller, invoice.language))
     _party(agr, "ram:BuyerTradeParty", invoice.buyer, seller=False,
            with_contact=_has_text(invoice.buyer.contact_name),
            omit_vat_id=has_category_o)
@@ -301,11 +303,13 @@ def _line_allowance_charge(parent, ac: LineAllowanceCharge, base: Decimal) -> No
 
 
 def _party(parent, tag: str, party: Party, *, seller: bool, with_contact: bool,
-           omit_vat_id: bool) -> None:
+           omit_vat_id: bool, legal_text: str = "") -> None:
     el = _sub(parent, tag)
     if party.party_id.strip():
         _sub(el, "ram:ID", party.party_id.strip())
     _sub(el, "ram:Name", party.name.strip())
+    if seller and legal_text:
+        _sub(el, "ram:Description", legal_text)                     # BT-33
     if party.legal_id.strip():
         org = _sub(el, "ram:SpecifiedLegalOrganization")
         _sub(org, "ram:ID", party.legal_id.strip())

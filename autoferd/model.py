@@ -39,6 +39,11 @@ class Party:
     legal_id: str = ""        # trade register number or similar (BT-30 / BT-47)
     email: str = ""           # e-mail, also used as electronic address (BT-34 / BT-49, BT-43)
     phone: str = ""           # BT-42
+    # company law details of the seller (section 35a GmbHG, section 80 AktG, section 14 UGB);
+    # printed on the invoice and written to BT-33 (seller additional legal information)
+    managing_directors: str = ""        # managing directors / board members, comma-separated
+    register_court: str = ""            # e.g. "Amtsgericht Berlin-Charlottenburg"
+    supervisory_board_chair: str = ""   # chair of the supervisory board, if there is one
 
     @property
     def is_empty(self) -> bool:
@@ -78,8 +83,10 @@ class Design:
     accent_color: str = DEFAULT_ACCENT   # title, table header, lines (#RRGGBB)
     intro_text: str = ""                 # introduction above the line table
     closing_text: str = ""               # closing text / greeting
-    footer_note: str = ""                # additional footer line (e.g. managing directors)
+    footer_note: str = ""                # additional footer line
     payment_qr: bool = True              # GiroCode / EPC QR code for SEPA credit transfers
+    legal_info_top: bool = False         # company law details as a block at the top, not in
+                                         # the footer
 
 
 @dataclass

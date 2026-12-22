@@ -10,6 +10,7 @@ from autoferd.model import Invoice
 from autoferd.samples import (
     SAMPLES,
     sample_at,
+    sample_de,
     sample_direct_debit,
     sample_reverse_charge,
     sample_xrechnung,
@@ -125,6 +126,24 @@ def test_goto_item_finding_selects_row(window):
     window._goto_finding(next(i for i in items if i.text(1) == "BT-153"))
     assert window.tabs.currentIndex() == TAB_ITEMS
     assert window.items.table.currentRow() == 1
+
+
+def test_company_law_fields_roundtrip_and_goto(window):
+    from autoferd.gui.main_window import TAB_SELLER
+
+    inv = sample_de()
+    inv.seller.supervisory_board_chair = "Dr. Max Rat"
+    window.populate(inv)
+    collected = window.collect().seller
+    assert (collected.managing_directors, collected.register_court,
+            collected.supervisory_board_chair) == (
+        "Erika Mustermann, Max Beispiel", "Amtsgericht Berlin-Charlottenburg", "Dr. Max Rat")
+    assert "managing_directors" not in window.buyer_form.fields
+    window.seller_form.fields["managing_directors"].setText("")
+    window.run_check()
+    items = [window.findings.topLevelItem(i) for i in range(window.findings.topLevelItemCount())]
+    window._goto_finding(next(i for i in items if i.text(1) == "AF-95"))
+    assert window.tabs.currentIndex() == TAB_SELLER
 
 
 def test_save_and_open_roundtrip(window, tmp_path, monkeypatch):

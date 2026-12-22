@@ -72,12 +72,12 @@ def test_design_texts_in_pdf(invoice):
         accent_color="#B41E2D",
         intro_text="Sehr geehrte Damen und Herren der {customer},",
         closing_text="Mit freundlichen Grüßen\n{contact}",
-        footer_note="Geschäftsführung: Erika Mustermann",
+        footer_note="Es gelten unsere AGB · muster.example/agb",
     )
     text = pdf_text(render_pdf(invoice))
     assert "Sehr geehrte Damen und Herren der Beispiel Handel AG," in text
     assert "Mit freundlichen Grüßen" in text and "Erika Mustermann" in text
-    assert "Geschäftsführung: Erika Mustermann" in text
+    assert "Es gelten unsere AGB · muster.example/agb" in text
 
 
 def test_accent_color_used_in_content_stream(invoice):
@@ -90,6 +90,7 @@ def test_accent_color_used_in_content_stream(invoice):
 
 
 def test_default_design_has_no_extra_text(invoice):
+    invoice.seller.managing_directors = ""   # company details are printed independently
     text = pdf_text(render_pdf(invoice))
     assert "Geschäftsführung" not in text and "Mit freundlichen" not in text
 
@@ -101,10 +102,11 @@ def test_invalid_color_warns_and_renders(invoice):
     assert render_pdf(invoice).startswith(b"%PDF")
 
 
-def test_very_long_footer_is_shortened(invoice):
-    invoice.design.footer_note = "Sehr lange Fußzeile " * 30
+def test_very_long_footer_wraps_and_is_complete(invoice):
+    invoice.design.footer_note = " ".join(f"Fußzeile{i}" for i in range(60))
     text = pdf_text(render_pdf(invoice))
-    assert "…" in text
+    assert "…" not in text
+    assert all(f"Fußzeile{i}" in text for i in range(60))
 
 
 def test_design_json_roundtrip(invoice, tmp_path):

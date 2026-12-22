@@ -19,7 +19,7 @@ public authorities, and as a **Factur-X** invoice in France and the rest of the 
 
 - ✅ **ZUGFeRD 2.5.2 = Factur-X 1.09.2**, profiles **EN 16931** and **XRECHNUNG 3.0**
 - ✅ **validated before export**: mandatory fields (Germany, Austria, XRechnung), XSD and EN 16931 Schematron
-- ✅ **PDF/A-3b** verified with veraPDF; XML verified with the KoSIT rules – 0 errors, 0 warnings across 40 test invoices
+- ✅ **PDF/A-3b** verified with veraPDF; XML verified with the KoSIT rules – 0 errors, 0 warnings across 42 test invoices
 - ✅ runs **offline** on Windows, macOS and Linux – no account, no cloud, your data stays on your computer
 - ✅ English and German user interface, invoices in English or German
 - ✅ [MIT licence](LICENSE) – free for private and commercial use
@@ -50,6 +50,8 @@ public authorities, and as a **Factur-X** invoice in France and the rest of the 
 - **default VAT rate** (e.g. 7 % for books) for new lines, applicable to all lines with one click and saved in templates
 - payment means: SEPA credit transfer with **GiroCode** (EPC QR code), **SEPA direct debit** with mandate reference and creditor ID, cash, card
 - **early payment discount (Skonto)** in the structured XRechnung syntax `#SKONTO#`
+- **company details** required by company law: managing directors / board, register court, chair of the supervisory board – in the footer or as a block at the top, also in the XML (BT-33); a warning if they are missing for a GmbH, UG, AG, KG, e.K. …
+- **nothing is cut off**: long names, addresses, references and footer texts wrap, the footer grows when needed
 - delivery date or service period, separate **delivery address**, purchase order, contract and buyer reference, prepaid amounts
 - **invoice language German or English** – the visual PDF and default texts follow the invoice, independent of the user interface
 - VAT is printed **exactly as in the XML**: only S and Z categories show "VAT 19 % on …"; all others show their mandatory note instead
@@ -159,7 +161,7 @@ Exit codes: `0` OK, `1` validation found errors, `2` build aborted because of er
 | attachment | `/EmbeddedFiles` and `/AF`, file specification with `/AFRelationship /Alternative`, MIME type `text/xml` |
 | visual part = XML | the PDF is rendered from the same data; the test suite checks amounts, VAT statement, notes and lines against the XML |
 
-**Independent verification:** a compliance catalogue of **40 invoice variants** ([`tests/variants.py`](tests/variants.py)) – all VAT categories, credit notes, corrections, partial invoices, service periods, rounding edge cases, multi-page invoices, allowances and charges per line and per document, final invoices with prepayments, direct debit, early payment discount, English invoices, Austria and XRechnung – is checked on every push with **[Mustang](https://www.mustangproject.org/) 2.26.0**: PDF/A-3b via **veraPDF**, XML and Schematron including the **KoSIT XRechnung rules**. Result: **all valid, 0 errors, 0 warnings**. A counter-check proves the validation works: an XRechnung without Leitweg-ID is rejected with BR-DE-15.
+**Independent verification:** a compliance catalogue of **42 invoice variants** ([`tests/variants.py`](tests/variants.py)) – all VAT categories, credit notes, corrections, partial invoices, service periods, rounding edge cases, multi-page invoices, allowances and charges per line and per document, final invoices with prepayments, direct debit, early payment discount, English invoices, Austria and XRechnung – is checked on every push with **[Mustang](https://www.mustangproject.org/) 2.26.0**: PDF/A-3b via **veraPDF**, XML and Schematron including the **KoSIT XRechnung rules**. Result: **all valid, 0 errors, 0 warnings**. A counter-check proves the validation works: an XRechnung without Leitweg-ID is rejected with BR-DE-15.
 
 ## Limitations
 
